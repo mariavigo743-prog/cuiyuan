@@ -1,0 +1,47 @@
+# ── Python ─────────────────────────────
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# ── 虚拟环境 ───────────────────────────
+.venv/
+venv/
+env/
+
+# ── 敏感信息（密钥）────────────────────
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# ── 日志 ───────────────────────────────
+*.log
+logs/
+
+# ── 数据 / 记忆 ────────────────────────
+~/.devai/
+.devai/
+memories/
+data/
+
+# ── IDE ────────────────────────────────
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# ── 测试 / 覆盖率 ──────────────────────
+.pytest_cache/
+.coverage
+htmlcov/
+
+# ── 其他 ───────────────────────────────
+*.pyc
+node_modules/
+qwen_response.json
+devai_output.txt
+test_api.py

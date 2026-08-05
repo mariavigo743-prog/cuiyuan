@@ -1,0 +1,2082 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DevAI Dashboard v3.1 - 完整功能版</title>
+<meta name="version" content="3.1">
+<meta name="cache-bust" content="20260804-2">
+<style>
+/* ========================================================================
+   DevAI Dashboard — "Claude Code Light" Theme
+   Warm, clean light theme with cream/beige tones
+   ======================================================================== */
+
+:root {
+  /* Claude Code 浅色主题配色 */
+  --bg-primary: #f9f8f6;
+  --bg-surface: #ffffff;
+  --bg-hover: #f0efe9;
+  --bg-input: #faf9f7;
+
+  /* 温暖的棕褐色强调色 */
+  --accent: #a67c52;
+  --accent-soft: rgba(166, 124, 82, 0.12);
+  --accent-glow: rgba(166, 124, 82, 0.15);
+  --accent-warm: #c9a962;
+  --accent-warm-soft: rgba(201, 169, 98, 0.12);
+
+  /* 柔和的功能色 */
+  --red: #d9534f;
+  --red-soft: rgba(217, 83, 79, 0.1);
+  --blue: #4a90d9;
+  --green: #5cb85c;
+
+  /* 文字颜色 - 深灰色系 */
+  --text-primary: #2d2d2d;
+  --text-secondary: #5a5a5a;
+  --text-muted: #8a8a8a;
+
+  /* 边框 - 浅灰色 */
+  --border: #e8e6e1;
+  --border-light: #f0eee8;
+
+  --radius: 8px;
+  --radius-lg: 12px;
+  --font-mono: "JetBrains Mono", "Fira Code", "Cascadia Code", "Consolas", monospace;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --transition: 200ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html { font-size: 15px; }
+body {
+  font-family: var(--font-sans);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  min-height: 100vh;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ── Layout ─────────────────────────────────────────── */
+
+.app {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  grid-template-rows: 56px 1fr;
+  grid-template-areas:
+    "header header"
+    "sidebar main";
+  height: 100vh;
+  overflow: hidden;
+}
+
+.header {
+  grid-area: header;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  padding: 0 24px;
+  gap: 16px;
+  z-index: 10;
+}
+
+.header-logo {
+  font-family: var(--font-mono);
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--accent);
+  letter-spacing: -0.5px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.header-logo span { color: var(--text-muted); font-weight: 400; }
+.logo-img {
+  height: 28px;
+  width: auto;
+  display: block;
+  object-fit: contain;
+  border-radius: 4px;
+}
+
+.header-status {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+.status-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent-glow);
+  animation: pulse 2s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+/* ── Sidebar ────────────────────────────────────────── */
+
+.sidebar {
+  grid-area: sidebar;
+  background: var(--bg-surface);
+  border-right: 1px solid var(--border);
+  padding: 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all var(--transition);
+  border: none;
+  background: none;
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+}
+.nav-item:hover { background: var(--bg-hover); color: var(--text-primary); }
+.nav-item.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.nav-icon { font-size: 1.15rem; width: 24px; text-align: center; flex-shrink: 0; }
+.nav-badge {
+  margin-left: auto;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.7rem;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+}
+
+.sidebar-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 12px 8px;
+}
+
+.sidebar-footer {
+  margin-top: auto;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  padding: 12px 14px;
+  font-family: var(--font-mono);
+}
+
+/* ── Main Content ───────────────────────────────────── */
+
+.main {
+  grid-area: main;
+  overflow-y: auto;
+  padding: 28px 32px;
+  display: flex;
+  flex-direction: column;
+}
+
+.panel { display: none; flex-direction: column; gap: 24px; height: 100%; }
+.panel.active { display: flex; }
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.panel-title {
+  font-size: 1.4rem;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+}
+.panel-subtitle {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+/* ── Chat Panel ─────────────────────────────────────── */
+
+.chat-container {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.chat-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.message {
+  display: flex;
+  gap: 12px;
+  max-width: 85%;
+  animation: fadeIn 0.25s ease-out;
+}
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.message.user { align-self: flex-end; flex-direction: row-reverse; }
+.message.assistant { align-self: flex-start; }
+
+.msg-avatar {
+  width: 36px; height: 36px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+  font-weight: 700;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+}
+.message.user .msg-avatar {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.message.assistant .msg-avatar {
+  background: var(--accent);
+  color: var(--bg-primary);
+  opacity: 1;
+}
+
+.msg-bubble {
+  padding: 14px 18px;
+  border-radius: var(--radius-lg);
+  font-size: 0.9rem;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.message.user .msg-bubble {
+  background: var(--accent-soft);
+  border: 1px solid rgba(212, 165, 116, 0.2);
+}
+.message.assistant .msg-bubble {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+}
+
+.msg-bubble code {
+  font-family: var(--font-mono);
+  font-size: 0.82em;
+  background: var(--bg-primary);
+  padding: 2px 6px;
+  border-radius: 4px;
+  color: var(--accent);
+}
+.msg-bubble pre {
+  background: var(--bg-primary);
+  border-radius: var(--radius);
+  padding: 14px;
+  overflow-x: auto;
+  margin: 8px 0;
+  border: 1px solid var(--border);
+}
+.msg-bubble pre code {
+  background: none;
+  padding: 0;
+  color: var(--text-primary);
+}
+
+.chat-input-area {
+  padding: 16px 24px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+}
+.chat-input-wrapper {
+  flex: 1;
+  position: relative;
+}
+.chat-prompt {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--accent);
+  position: absolute;
+  left: 16px;
+  top: 14px;
+  user-select: none;
+  pointer-events: none;
+}
+.chat-input {
+  width: 100%;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px 14px 32px;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 0.9rem;
+  resize: none;
+  min-height: 48px;
+  max-height: 160px;
+  line-height: 1.5;
+  transition: border-color var(--transition);
+  outline: none;
+}
+.chat-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.chat-input::placeholder { color: var(--text-muted); }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 20px;
+  border-radius: var(--radius);
+  font-size: 0.85rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all var(--transition);
+  border: none;
+  white-space: nowrap;
+}
+.btn-primary {
+  background: var(--accent);
+  color: var(--bg-primary);
+}
+.btn-primary:hover { box-shadow: 0 4px 16px var(--accent-glow); }
+.btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn-ghost {
+  background: none;
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+}
+.btn-ghost:hover { background: var(--bg-hover); border-color: var(--border-light); }
+
+/* ── Memory Panel ───────────────────────────────────── */
+
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+  gap: 16px;
+}
+
+.card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  transition: border-color var(--transition);
+}
+.card:hover { border-color: var(--border-light); }
+.card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.card-tag {
+  font-size: 0.72rem;
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.card-tag.memory { background: var(--accent-soft); color: var(--accent); }
+.card-tag.user { background: var(--accent-warm-soft); color: var(--accent-warm); }
+.card-actions { display: flex; gap: 8px; }
+.card-action {
+  background: none; border: none;
+  color: var(--text-muted); cursor: pointer;
+  font-size: 0.85rem; padding: 2px 6px;
+  border-radius: 4px; transition: all var(--transition);
+}
+.card-action:hover { color: var(--text-primary); background: var(--bg-hover); }
+.card-action.danger:hover { color: var(--red); background: var(--red-soft); }
+.card-content {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.add-memory-form {
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
+}
+.add-memory-form select {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text-primary);
+  padding: 10px 12px;
+  font-family: inherit;
+  font-size: 0.85rem;
+}
+.add-memory-form input {
+  flex: 1;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text-primary);
+  padding: 10px 14px;
+  font-family: inherit;
+  font-size: 0.85rem;
+  outline: none;
+}
+.add-memory-form input:focus { border-color: var(--accent); }
+
+/* ── Skills Panel ───────────────────────────────────── */
+
+.skill-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+.skill-card:hover {
+  border-color: var(--accent);
+  box-shadow: 0 4px 16px var(--accent-glow);
+}
+.skill-name {
+  font-size: 1rem;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+.skill-desc { font-size: 0.82rem; color: var(--text-muted); }
+.skill-category {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-top: 10px;
+}
+
+/* ── Stats / Usage Panel ────────────────────────────── */
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 16px;
+}
+.stat-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+}
+.stat-value {
+  font-size: 2rem;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  color: var(--accent);
+  line-height: 1;
+}
+.stat-label {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-top: 6px;
+}
+
+/* ── Cron Panel ─────────────────────────────────────── */
+
+.job-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  transition: border-color var(--transition);
+}
+.job-card:hover { border-color: var(--border-light); }
+.job-status {
+  width: 10px; height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.job-status.active { background: var(--accent); box-shadow: 0 0 8px var(--accent-glow); }
+.job-status.paused { background: var(--text-muted); }
+.job-info { flex: 1; }
+.job-name { font-weight: 600; font-size: 0.9rem; }
+.job-desc { font-size: 0.78rem; color: var(--text-muted); margin-top: 2px; }
+.job-schedule {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--accent);
+  margin-top: 4px;
+}
+
+/* ── Toast ──────────────────────────────────────────── */
+
+.toast-container {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 8px;
+  z-index: 100;
+}
+.toast {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  padding: 12px 18px;
+  border-radius: var(--radius);
+  font-size: 0.82rem;
+  animation: slideIn 0.3s ease-out;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+}
+@keyframes slideIn {
+  from { opacity: 0; transform: translateX(20px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.toast.success { border-left: 3px solid var(--accent); }
+.toast.error { border-left: 3px solid var(--red); }
+
+/* ── Loading ────────────────────────────────────────── */
+
+.typing-indicator {
+  display: flex;
+  gap: 4px;
+  padding: 8px 0;
+}
+.typing-indicator span {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  animation: typing 1.2s ease-in-out infinite;
+}
+.typing-indicator span:nth-child(2) { animation-delay: 0.2s; }
+.typing-indicator span:nth-child(3) { animation-delay: 0.4s; }
+@keyframes typing {
+  0%, 60%, 100% { transform: translateY(0); }
+  30% { transform: translateY(-6px); }
+}
+
+/* ── Responsive ─────────────────────────────────────── */
+
+@media (max-width: 768px) {
+  .app { grid-template-columns: 1fr; grid-template-areas: "header" "main"; }
+  .sidebar { display: none; }
+  .main { padding: 16px; }
+  .card-grid { grid-template-columns: 1fr; }
+  .stats-grid { grid-template-columns: 1fr 1fr; }
+  .message { max-width: 95%; }
+}
+
+@media (prefers-reduced-motion) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; }
+}
+</style>
+
+<!-- 浅色主题补充样式 -->
+<style>
+/* 浅色主题特有样式 */
+body {
+  background: linear-gradient(180deg, var(--bg-primary) 0%, #f5f4f0 100%);
+}
+
+.header {
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+.sidebar {
+  background: var(--bg-surface);
+  border-right: 1px solid var(--border);
+}
+
+.card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  transition: all var(--transition);
+}
+
+.card:hover {
+  box-shadow: var(--shadow-md);
+  border-color: var(--accent);
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: #fff;
+  box-shadow: var(--shadow-sm);
+}
+
+.btn-primary:hover {
+  background: #8b6a46;
+  box-shadow: var(--shadow-md);
+}
+
+.chat-input {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  box-shadow: inset 0 1px 2px rgba(0,0,0,0.04);
+}
+
+.message.user .msg-bubble {
+  background: var(--accent-soft);
+  border: 1px solid rgba(166, 124, 82, 0.15);
+}
+
+.message.assistant .msg-bubble {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+/* 滚动条美化 */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg-hover);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--accent);
+  border-radius: 4px;
+  opacity: 0.5;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #8b6a46;
+}
+
+/* Toast 浅色主题 */
+.toast {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  color: var(--text-primary);
+}
+
+/* ========================================================================
+   P0-P2 增强：Markdown 渲染 / 代码块 / 暗色模式 / 响应式 / 会话历史 / RAG 引用
+   ======================================================================== */
+
+/* 暗色模式变量覆盖 */
+[data-theme="dark"] {
+  --bg-primary: #1e1e1e;
+  --bg-surface: #252526;
+  --bg-hover: #2d2d30;
+  --bg-input: #2a2a2d;
+  --accent: #d4a05a;
+  --accent-soft: rgba(212, 160, 90, 0.15);
+  --accent-glow: rgba(212, 160, 90, 0.22);
+  --accent-warm: #e0b96f;
+  --accent-warm-soft: rgba(224, 185, 111, 0.15);
+  --text-primary: #e8e6e3;
+  --text-secondary: #b3b1ab;
+  --text-muted: #7a786f;
+  --border: #3a3a3d;
+  --border-light: #333336;
+  --red: #e06c60;
+  --red-soft: rgba(224, 108, 96, 0.16);
+  --blue: #6aa2e0;
+  --green: #6fbf6f;
+}
+
+/* msg-bubble 改为 normal 换行，配合 markdown 渲染 */
+.msg-bubble { white-space: normal; }
+
+/* ── Markdown 渲染 ─────────────────────────── */
+.markdown-body { line-height: 1.7; font-size: 0.9rem; }
+.markdown-body > *:first-child { margin-top: 0; }
+.markdown-body > *:last-child { margin-bottom: 0; }
+.markdown-body p { margin: 0.5em 0; }
+.markdown-body h1, .markdown-body h2, .markdown-body h3, .markdown-body h4 {
+  margin: 1em 0 0.4em; font-weight: 700; line-height: 1.3;
+}
+.markdown-body h1 { font-size: 1.35em; border-bottom: 1px solid var(--border); padding-bottom: 0.3em; }
+.markdown-body h2 { font-size: 1.2em; border-bottom: 1px solid var(--border); padding-bottom: 0.25em; }
+.markdown-body h3 { font-size: 1.08em; }
+.markdown-body h4 { font-size: 1em; }
+.markdown-body ul, .markdown-body ol { margin: 0.5em 0 0.5em 1.6em; padding: 0; }
+.markdown-body li { margin: 0.2em 0; }
+.markdown-body li > ul, .markdown-body li > ol { margin-bottom: 0.2em; }
+.markdown-body blockquote {
+  margin: 0.6em 0; padding: 6px 14px;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-soft);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  color: var(--text-secondary);
+}
+.markdown-body blockquote p { margin: 0.3em 0; }
+.markdown-body table { border-collapse: collapse; margin: 0.8em 0; width: 100%; font-size: 0.85em; display: block; overflow-x: auto; }
+.markdown-body th, .markdown-body td { border: 1px solid var(--border); padding: 6px 12px; text-align: left; }
+.markdown-body th { background: var(--bg-hover); font-weight: 600; }
+.markdown-body tr:nth-child(2n) td { background: var(--bg-input); }
+.markdown-body a { color: var(--accent); text-decoration: none; }
+.markdown-body a:hover { text-decoration: underline; }
+.markdown-body code { font-family: var(--font-mono); font-size: 0.85em; background: var(--bg-primary); padding: 2px 6px; border-radius: 4px; color: var(--accent); }
+.markdown-body pre { background: var(--bg-primary); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; overflow-x: auto; margin: 0.6em 0; position: relative; }
+.markdown-body pre code { background: none; padding: 0; }
+.markdown-body pre code.hljs { color: inherit; }
+.markdown-body hr { border: none; border-top: 1px solid var(--border); margin: 1em 0; }
+.markdown-body img { max-width: 100%; border-radius: var(--radius); }
+
+/* 代码块复制按钮 */
+.code-block-wrap { position: relative; }
+.code-copy {
+  position: absolute; top: 8px; right: 8px; z-index: 2;
+  background: var(--bg-surface); border: 1px solid var(--border);
+  color: var(--text-muted); font-size: 0.72rem; padding: 3px 10px;
+  border-radius: 6px; cursor: pointer; opacity: 0;
+  transition: all var(--transition); font-family: var(--font-sans);
+}
+.code-block-wrap:hover .code-copy, .code-copy:hover { opacity: 1; }
+.code-copy:hover { color: var(--accent); border-color: var(--accent); }
+.code-copy.copied { color: var(--green); border-color: var(--green); }
+
+/* 流式光标 */
+.stream-caret {
+  display: inline-block; width: 7px; height: 15px; background: var(--accent);
+  border-radius: 2px; vertical-align: text-bottom; margin-left: 2px;
+  animation: caret-blink 1s steps(1) infinite;
+}
+@keyframes caret-blink { 50% { opacity: 0; } }
+
+/* RAG 来源引用 */
+.rag-ref {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  background: var(--accent-warm-soft); color: var(--accent-warm);
+  font-size: 0.74rem; padding: 5px 12px; border-radius: 12px;
+  margin-bottom: 10px; width: fit-content;
+}
+
+/* 会话历史 */
+.sidebar-section-title {
+  font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.8px;
+  color: var(--text-muted); padding: 10px 14px 4px;
+}
+.conv-list { display: flex; flex-direction: column; gap: 2px; max-height: 38vh; overflow-y: auto; }
+.conv-item {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px; border-radius: var(--radius);
+  font-size: 0.8rem; color: var(--text-secondary);
+  cursor: pointer; transition: all var(--transition);
+  border: none; background: none; width: 100%; text-align: left; font-family: inherit;
+}
+.conv-item:hover { background: var(--bg-hover); color: var(--text-primary); }
+.conv-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.conv-item .conv-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conv-item .conv-del { opacity: 0; color: var(--text-muted); font-size: 0.85rem; padding: 0 4px; }
+.conv-item:hover .conv-del { opacity: 1; }
+.conv-item .conv-del:hover { color: var(--red); }
+
+/* header 图标按钮 / 汉堡 */
+.icon-btn {
+  width: 32px; height: 32px; border-radius: var(--radius);
+  border: 1px solid transparent; background: none; color: var(--text-secondary);
+  cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 1rem; transition: all var(--transition);
+}
+.icon-btn:hover { background: var(--bg-hover); color: var(--text-primary); border-color: var(--border); }
+.menu-toggle { display: none; }
+
+/* 重试按钮 */
+.retry-btn { margin-top: 8px; }
+
+/* 工具调用状态动画 */
+@keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.5; } }
+
+/* Token 设置对话框 */
+.modal-overlay {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.35); z-index: 100;
+  display: none; align-items: center; justify-content: center; padding: 20px;
+}
+.modal-overlay.show { display: flex; }
+.modal {
+  background: var(--bg-surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); padding: 24px; width: 100%; max-width: 420px;
+  box-shadow: 0 20px 60px rgba(0,0,0,0.2);
+}
+.modal h3 { margin-bottom: 14px; font-size: 1.05rem; }
+.modal input, .modal textarea {
+  width: 100%; background: var(--bg-input); border: 1px solid var(--border);
+  border-radius: var(--radius); color: var(--text-primary); padding: 10px 14px;
+  font-family: inherit; font-size: 0.85rem; outline: none; margin-bottom: 10px;
+  box-sizing: border-box;
+}
+.modal input:focus, .modal textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
+.modal-hint { font-size: 0.75rem; color: var(--text-muted); margin-bottom: 10px; }
+.modal-field { margin-bottom: 10px; }
+.modal-field label {
+  display: block; font-size: 0.72rem; color: var(--text-muted); margin-bottom: 4px;
+}
+.modal-divider {
+  text-align: center; font-size: 0.72rem; color: var(--text-muted);
+  margin: 14px 0 10px;
+}
+
+/* 响应式布局 */
+@media (max-width: 768px) {
+  .app { grid-template-columns: 1fr; grid-template-rows: 56px 1fr; grid-template-areas: "header" "main"; }
+  .sidebar {
+    position: fixed; left: 0; top: 56px; bottom: 0; width: 240px; z-index: 50;
+    transform: translateX(-100%); transition: transform var(--transition);
+    box-shadow: 0 8px 30px rgba(0,0,0,0.18);
+  }
+  .sidebar.open { transform: translateX(0); }
+  .main { padding: 16px; }
+  .menu-toggle { display: inline-flex; }
+  .message { max-width: 100%; }
+  .card-grid { grid-template-columns: 1fr; }
+  .chat-input-area { padding: 12px; }
+}
+</style>
+
+<!-- 前端依赖库（本地 vendor，离线可用） -->
+<link rel="stylesheet" href="/dashboard/vendor/github.min.css">
+<script src="/dashboard/vendor/marked.min.js"></script>
+<script src="/dashboard/vendor/purify.min.js"></script>
+<script src="/dashboard/vendor/highlight.min.js"></script>
+</head>
+<body>
+
+<div class="app">
+  <!-- Header -->
+  <header class="header">
+    <button class="icon-btn menu-toggle" id="menuToggle" onclick="toggleSidebar()" title="菜单">☰</button>
+    <div class="header-logo"><img src="logo.png" alt="DevAI" class="logo-img" /><span>/dashboard</span></div>
+    <div class="header-status">
+      <div class="status-dot"></div>
+      <span id="statusText">已连接</span>
+      <button class="icon-btn" id="themeToggle" onclick="toggleTheme()" title="切换深色/浅色模式">🌓</button>
+      <button class="icon-btn" onclick="openTokenModal()" title="Token 设置">🔑</button>
+    </div>
+  </header>
+
+  <!-- Sidebar -->
+  <nav class="sidebar">
+    <div class="sidebar-section-title">会话历史</div>
+    <div class="conv-list" id="convList">
+      <div style="font-size:0.75rem;color:var(--text-muted);padding:8px 14px;">加载中…</div>
+    </div>
+    <div class="sidebar-divider"></div>
+    <button class="nav-item active" data-panel="chat">
+      <span class="nav-icon">▸</span> 对话
+    </button>
+    <button class="nav-item" data-panel="memory">
+      <span class="nav-icon">⊞</span> 记忆
+      <span class="nav-badge" id="memoryCount">0</span>
+    </button>
+    <button class="nav-item" data-panel="skills">
+      <span class="nav-icon">⚙</span> 技能
+      <span class="nav-badge" id="skillsCount">7</span>
+    </button>
+    <button class="nav-item" data-panel="knowledge">
+      <span class="nav-icon">📖</span> 知识库
+      <span class="nav-badge" id="knowledgeCount">0</span>
+    </button>
+    <button class="nav-item" data-panel="cron">
+      <span class="nav-icon">◷</span> 定时任务
+    </button>
+    <div class="sidebar-divider"></div>
+    <button class="nav-item" data-panel="stats">
+      <span class="nav-icon">≡</span> 用量统计
+    </button>
+    <div class="sidebar-footer">DevAI v0.1.0</div>
+  </nav>
+
+  <!-- Main Content -->
+  <main class="main" id="mainContent">
+    <!-- Chat Panel -->
+    <div class="panel active" id="panel-chat">
+      <div class="panel-header">
+        <div>
+          <div class="panel-title">对话</div>
+          <div class="panel-subtitle">与 DevAI 交互，获得编程帮助</div>
+        </div>
+        <button class="btn btn-ghost" onclick="newChat()">新对话</button>
+      </div>
+      <div class="chat-container">
+        <div class="chat-messages" id="chatMessages">
+          <div class="message assistant">
+            <div class="msg-avatar">D</div>
+            <div class="msg-bubble">
+你好！我是 <strong>DevAI</strong>，你的中文智能编程助手。
+
+我可以帮你：
+<strong>▸</strong> 编写、调试、优化代码
+<strong>▸</strong> 设计系统架构和 API
+<strong>▸</strong> 管理项目记忆和技能
+<strong>▸</strong> 创建定时任务
+
+输入你的问题开始吧 👇
+            </div>
+          </div>
+        </div>
+        <div class="chat-input-area">
+          <div class="chat-input-wrapper">
+            <span class="chat-prompt">&gt;</span>
+            <textarea
+              class="chat-input"
+              id="chatInput"
+              rows="1"
+              placeholder="输入消息…（Enter 发送 / Shift+Enter 换行）"
+              onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMessage()}"
+            ></textarea>
+          </div>
+          <button class="btn btn-primary" id="sendBtn" onclick="sendMessage()">发送</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Memory Panel -->
+    <div class="panel" id="panel-memory">
+      <div class="panel-header">
+        <div>
+          <div class="panel-title">记忆</div>
+          <div class="panel-subtitle">DevAI 记住的项目约定和用户偏好</div>
+        </div>
+      </div>
+      <div class="add-memory-form">
+        <select id="memoryTarget">
+          <option value="memory">MEMORY.md</option>
+          <option value="user">USER.md</option>
+        </select>
+        <input id="memoryInput" placeholder="添加新记忆条目…" onkeydown="if(event.key==='Enter')addMemory()">
+        <button class="btn btn-primary" onclick="addMemory()">添加</button>
+      </div>
+      <div class="card-grid" id="memoryGrid"></div>
+    </div>
+
+    <!-- Skills Panel -->
+    <div class="panel" id="panel-skills">
+      <div class="panel-header">
+        <div>
+          <div class="panel-title">技能</div>
+          <div class="panel-subtitle">已安装的 Agent 技能，点击查看详情</div>
+        </div>
+      </div>
+      <div class="card-grid" id="skillsGrid"></div>
+      <div id="skillDetail" style="display:none;background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:24px;margin-top:16px;"></div>
+    </div>
+
+    <!-- Cron Panel -->
+    <div class="panel" id="panel-cron">
+      <div class="panel-header">
+        <div>
+          <div class="panel-title">定时任务</div>
+          <div class="panel-subtitle">自动执行的计划任务</div>
+        </div>
+        <button class="btn btn-ghost" onclick="showAddCron()">+ 新建任务</button>
+      </div>
+      <div id="cronList" style="display:flex;flex-direction:column;gap:12px;"></div>
+      <div id="cronForm" style="display:none;background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:24px;margin-top:16px;">
+        <h3 style="margin-bottom:16px;">新建定时任务</h3>
+        <input id="cronName" placeholder="任务名称" style="width:100%;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);padding:10px 14px;font-family:inherit;font-size:0.85rem;margin-bottom:10px;outline:none;">
+        <input id="cronDesc" placeholder="任务描述" style="width:100%;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);padding:10px 14px;font-family:inherit;font-size:0.85rem;margin-bottom:10px;outline:none;">
+        <textarea id="cronPrompt" placeholder="任务提示词（Agent 要做什么）" rows="3" style="width:100%;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);padding:10px 14px;font-family:inherit;font-size:0.85rem;margin-bottom:10px;outline:none;resize:vertical;"></textarea>
+        <input id="cronSchedule" placeholder="调度 (如: every=1h, cron=0 9 * * *)" style="width:100%;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);padding:10px 14px;font-family:inherit;font-size:0.85rem;margin-bottom:12px;outline:none;">
+        <div style="display:flex;gap:10px;">
+          <button class="btn btn-primary" onclick="createCron()">创建</button>
+          <button class="btn btn-ghost" onclick="document.getElementById('cronForm').style.display='none'">取消</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Knowledge Base Panel -->
+    <div class="panel" id="panel-knowledge">
+      <div class="panel-header">
+        <div>
+          <div class="panel-title">知识库</div>
+          <div class="panel-subtitle">RAG 检索增强生成</div>
+        </div>
+        <button class="btn btn-ghost" onclick="showAddKnowledge()">+ 添加文档</button>
+      </div>
+      <div id="knowledgeForm" style="display:none;background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:16px;margin-bottom:16px;">
+        <h4 style="margin-bottom:12px;font-size:0.9rem;">添加文档到知识库</h4>
+        <div style="font-size:0.72rem;color:var(--text-muted);margin-bottom:6px;">方式一：上传本地文件</div>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+          <input type="file" id="knowledgeFile" accept=".md,.markdown,.txt,.py,.js,.ts,.json,.yaml,.yml,.html,.css" style="flex:1;font-size:0.8rem;color:var(--text-secondary);background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);padding:6px 10px;">
+          <button class="btn btn-ghost" onclick="uploadKnowledgeFile()">上传文本</button>
+        </div>
+        <div style="font-size:0.72rem;color:var(--text-muted);margin-bottom:6px;">方式二：粘贴文本内容</div>
+        <textarea id="knowledgeText" placeholder="粘贴文本内容…" rows="3" style="width:100%;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);padding:10px 14px;font-family:inherit;font-size:0.85rem;margin-bottom:10px;outline:none;resize:vertical;"></textarea>
+        <div style="font-size:0.72rem;color:var(--text-muted);margin-bottom:6px;">方式三：服务器本地路径</div>
+        <input id="knowledgePath" placeholder="文件路径（如 C:\path\to\file.md）" style="width:100%;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);padding:10px 14px;font-family:inherit;font-size:0.85rem;margin-bottom:10px;outline:none;">
+        <input id="knowledgeTitle" placeholder="文档标题（可选）" style="width:100%;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);padding:10px 14px;font-family:inherit;font-size:0.85rem;margin-bottom:10px;outline:none;">
+        <div style="display:flex;gap:10px;">
+          <button class="btn btn-primary" onclick="addKnowledge()">添加</button>
+          <button class="btn btn-ghost" onclick="document.getElementById('knowledgeForm').style.display='none'">取消</button>
+        </div>
+      </div>
+      <div class="card-grid" id="knowledgeGrid"></div>
+      <div id="knowledgeSearch" style="margin-top:16px;">
+        <h4 style="margin-bottom:8px;font-size:0.9rem;">🔍 搜索知识库</h4>
+        <div style="display:flex;gap:8px;">
+          <input id="knowledgeQuery" placeholder="输入搜索关键词..." style="flex:1;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);padding:10px 14px;font-family:inherit;font-size:0.85rem;outline:none;">
+          <button class="btn btn-primary" onclick="searchKnowledge()">搜索</button>
+        </div>
+        <div id="knowledgeResults" style="margin-top:16px;"></div>
+      </div>
+    </div>
+
+    <!-- Stats Panel -->
+    <div class="panel" id="panel-stats">
+      <div class="panel-header">
+        <div>
+          <div class="panel-title">用量统计</div>
+          <div class="panel-subtitle">过去 30 天的使用情况</div>
+        </div>
+      </div>
+      <div class="stats-grid" id="statsGrid"></div>
+    </div>
+  </main>
+</div>
+
+<div class="toast-container" id="toastContainer"></div>
+
+<!-- Token 设置对话框 -->
+<div class="modal-overlay" id="tokenModal">
+  <div class="modal">
+    <h3>🔑 登录 / Token</h3>
+    <div class="modal-hint">通过 /api/v1/auth/login 获取 token；若服务端配置了主密码（DEVAI_ADMIN_PASSWORD），需填写密码。</div>
+    <div class="modal-field">
+      <label>租户 ID</label>
+      <input id="loginTenant" value="default" placeholder="default" />
+    </div>
+    <div class="modal-field">
+      <label>用户 ID</label>
+      <input id="loginUser" value="dashboard-user" placeholder="dashboard-user" />
+    </div>
+    <div class="modal-field">
+      <label>主密码（可选）</label>
+      <input id="loginPassword" type="password" placeholder="留空表示无需密码" />
+    </div>
+    <button class="btn btn-primary" id="loginBtn" style="width:100%" onclick="loginAndSave()">登录获取 Token</button>
+    <div class="modal-divider">或直接粘贴 JWT token</div>
+    <textarea id="tokenInput" rows="3" placeholder="粘贴 JWT token…"></textarea>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="clearToken()">清除 Token</button>
+      <button class="btn btn-ghost" onclick="closeTokenModal()">取消</button>
+      <button class="btn btn-primary" onclick="saveToken()">保存</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ========================================================================
+// DevAI Dashboard — Client-side logic
+// ========================================================================
+
+const API_BASE = '/api/v1';
+let currentPanel = 'chat';
+let conversationId = null;
+
+// ── Authentication ────────────────────────────────────
+
+// 不再内置任何 JWT token —— 通过 /api/v1/auth/login 动态获取。
+// 硬编码的已签名 token 一旦泄露，等于把 API 完全暴露，必须移除。
+function getAuthToken() {
+  return localStorage.getItem('devai_jwt_token') || '';
+}
+
+function setAuthToken(token) {
+  localStorage.setItem('devai_jwt_token', token);
+}
+
+async function loginAndSave() {
+  const tenant_id = document.getElementById('loginTenant').value.trim() || 'default';
+  const user_id = document.getElementById('loginUser').value.trim() || 'dashboard-user';
+  const pw = document.getElementById('loginPassword').value.trim();
+  const btn = document.getElementById('loginBtn');
+  btn.disabled = true;
+  btn.textContent = '登录中…';
+  try {
+    const body = { tenant_id, user_id };
+    if (pw) body.password = pw;  // 密码为空时不传该字段，避免干扰
+    const resp = await fetch(`${API_BASE}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${resp.status} ${resp.statusText}`);
+    }
+    const data = await resp.json();
+    setAuthToken(data.access_token);
+    toast('登录成功');
+    closeTokenModal();
+    refreshAfterAuth();
+  } catch (e) {
+    toast('登录失败: ' + e.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '登录获取 Token';
+  }
+}
+
+// 登录成功后刷新各面板数据
+function refreshAfterAuth() {
+  loadConversations();
+  if (currentPanel === 'memory') loadMemories();
+  if (currentPanel === 'skills') loadSkills();
+  if (currentPanel === 'cron') loadCronJobs();
+  if (currentPanel === 'stats') loadStats();
+  if (currentPanel === 'knowledge') loadKnowledge();
+}
+
+// 页面加载时若没有本地 token，自动尝试用默认身份登录
+async function autoLoginIfNeeded() {
+  if (getAuthToken()) return;
+  try {
+    const resp = await fetch(`${API_BASE}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tenant_id: 'default', user_id: 'dashboard-user' }),
+    });
+    if (!resp.ok) return; // 需要主密码或服务端未就绪，交给用户手动登录
+    const data = await resp.json();
+    setAuthToken(data.access_token);
+    toast('已自动登录');
+  } catch (e) {
+    // 忽略静默失败，用户可手动打开 Token 面板登录
+  }
+}
+
+async function apiRequest(url, options = {}) {
+  const token = getAuthToken();
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+    ...(options.headers || {}),
+  };
+
+  const resp = await fetch(url, { ...options, headers });
+
+  if (resp.status === 401) {
+    // token 失效：清除并引导重新登录
+    localStorage.removeItem('devai_jwt_token');
+    openTokenModal();
+    toast('登录已过期，请重新登录', 'error');
+    throw new Error('认证失败，请重新登录');
+  }
+
+  return resp;
+}
+
+// ── Navigation ────────────────────────────────────────
+
+function switchPanel(panel) {
+  document.querySelectorAll('.nav-item[data-panel]').forEach(b => b.classList.remove('active'));
+  const btn = document.querySelector(`.nav-item[data-panel="${panel}"]`);
+  if (btn) btn.classList.add('active');
+  currentPanel = panel;
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  const el = document.getElementById(`panel-${panel}`);
+  if (el) el.classList.add('active');
+  if (panel === 'memory') loadMemories();
+  if (panel === 'skills') loadSkills();
+  if (panel === 'cron') loadCronJobs();
+  if (panel === 'stats') loadStats();
+  if (panel === 'knowledge') loadKnowledge();
+  // 移动端：切换面板后收起侧边栏
+  const sb = document.querySelector('.sidebar');
+  if (sb) sb.classList.remove('open');
+}
+
+document.querySelectorAll('.nav-item[data-panel]').forEach(btn => {
+  btn.addEventListener('click', () => switchPanel(btn.dataset.panel));
+});
+
+// ── 会话历史 ──────────────────────────────────────────
+
+async function loadConversations() {
+  const list = document.getElementById('convList');
+  if (!list) return;
+  try {
+    const resp = await apiRequest(`${API_BASE}/conversations/`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    renderConversations(data.conversations || []);
+  } catch (e) {
+    list.innerHTML = '<div style="font-size:0.75rem;color:var(--text-muted);padding:8px 14px;">会话加载失败</div>';
+  }
+}
+
+function renderConversations(convs) {
+  const list = document.getElementById('convList');
+  if (!convs || !convs.length) {
+    list.innerHTML = '<div style="font-size:0.75rem;color:var(--text-muted);padding:8px 14px;">暂无历史会话</div>';
+    return;
+  }
+  list.innerHTML = '';
+  convs.forEach(c => {
+    const item = document.createElement('div');
+    item.className = 'conv-item' + (c.id === conversationId ? ' active' : '');
+    const title = c.title || '未命名会话';
+    item.innerHTML = `<span class="conv-title">${escapePlain(title)}</span>`;
+    const del = document.createElement('span');
+    del.className = 'conv-del';
+    del.textContent = '✕';
+    del.title = '删除会话';
+    del.onclick = (e) => { e.stopPropagation(); deleteConversation(c.id); };
+    item.appendChild(del);
+    item.onclick = () => openConversation(c.id);
+    list.appendChild(item);
+  });
+}
+
+async function openConversation(id) {
+  try {
+    const resp = await apiRequest(`${API_BASE}/conversations/${id}`);
+    if (!resp.ok) throw new Error('加载失败');
+    const data = await resp.json();
+    conversationId = data.id;
+    const msgs = document.getElementById('chatMessages');
+    msgs.innerHTML = '';
+    const messages = data.messages || [];
+    if (!messages.length) {
+      appendMessage('assistant', '（空会话）');
+    } else {
+      messages.forEach(m => {
+        if (m.role === 'user') appendMessage('user', m.content);
+        else if (m.role === 'assistant') appendMessage('assistant', m.content);
+      });
+    }
+    loadConversations();
+    switchPanel('chat');
+  } catch (e) {
+    toast('加载会话失败: ' + e.message, 'error');
+  }
+}
+
+async function deleteConversation(id) {
+  if (!confirm('确定删除该会话？')) return;
+  try {
+    const resp = await apiRequest(`${API_BASE}/conversations/${id}`, { method: 'DELETE' });
+    if (!resp.ok) throw new Error('删除失败');
+    if (conversationId === id) newChat();
+    loadConversations();
+    toast('会话已删除');
+  } catch (e) { toast('删除失败: ' + e.message, 'error'); }
+}
+
+// ── 主题 / 汉堡 / Token ──────────────────────────────
+
+function initTheme() {
+  const saved = localStorage.getItem('devai_theme');
+  if (saved) {
+    document.body.setAttribute('data-theme', saved);
+  } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+    document.body.setAttribute('data-theme', 'dark');
+  }
+}
+
+function toggleTheme() {
+  const cur = document.body.getAttribute('data-theme');
+  const next = cur === 'dark' ? 'light' : 'dark';
+  document.body.setAttribute('data-theme', next);
+  localStorage.setItem('devai_theme', next);
+}
+
+function toggleSidebar() {
+  const sb = document.querySelector('.sidebar');
+  if (sb) sb.classList.toggle('open');
+}
+
+function openTokenModal() {
+  document.getElementById('tokenInput').value = getAuthToken();
+  document.getElementById('tokenModal').classList.add('show');
+}
+
+function closeTokenModal() {
+  document.getElementById('tokenModal').classList.remove('show');
+}
+
+function saveToken() {
+  const v = document.getElementById('tokenInput').value.trim();
+  if (v) { setAuthToken(v); toast('Token 已保存'); }
+  closeTokenModal();
+}
+
+function clearToken() {
+  localStorage.removeItem('devai_jwt_token');
+  closeTokenModal();
+  toast('Token 已清除');
+}
+
+// ── Toast ─────────────────────────────────────────────
+
+function toast(msg, type='success') {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  document.getElementById('toastContainer').appendChild(el);
+  setTimeout(() => { el.style.opacity='0'; el.style.transition='opacity 0.3s';
+    setTimeout(() => el.remove(), 300); }, 3000);
+}
+
+// ── Markdown 渲染基础设施 ─────────────────────────
+
+function escapePlain(text) {
+  const div = document.createElement('div');
+  div.textContent = text == null ? '' : String(text);
+  return div.innerHTML;
+}
+
+function renderMarkdown(text) {
+  if (window.marked) {
+    try {
+      const raw = window.marked.parse(String(text || ''));
+      return window.DOMPurify ? window.DOMPurify.sanitize(raw) : raw;
+    } catch (e) { /* fall back below */ }
+  }
+  return escapePlain(text).replace(/\n/g, '<br>');
+}
+
+function fallbackCopy(text, done) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); done(); } catch (e) { toast('复制失败', 'error'); }
+  document.body.removeChild(ta);
+}
+
+function enhanceCodeBlocks(container) {
+  if (!container) return;
+  container.querySelectorAll('pre').forEach((pre) => {
+    const code = pre.querySelector('code');
+    if (!code) return;
+    // 语法高亮
+    if (window.hljs) { try { hljs.highlightElement(code); } catch (e) {} }
+    // 复制按钮（去重）
+    if (pre.querySelector('.code-copy')) return;
+    const btn = document.createElement('button');
+    btn.className = 'code-copy';
+    btn.textContent = '复制';
+    btn.onclick = () => {
+      const text = code.innerText || code.textContent || '';
+      const done = () => {
+        btn.textContent = '✓ 已复制';
+        btn.classList.add('copied');
+        setTimeout(() => { btn.textContent = '复制'; btn.classList.remove('copied'); }, 1500);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+      } else { fallbackCopy(text, done); }
+    };
+    pre.appendChild(btn);
+  });
+}
+
+// ── Chat ──────────────────────────────────────────────
+
+async function sendMessage() {
+  const input = document.getElementById('chatInput');
+  const msg = input.value.trim();
+  if (!msg) return;
+  input.value = '';
+  input.style.height = 'auto';
+  await sendMessageWith(msg);
+}
+
+let sendBusy = false;
+
+async function sendMessageWith(msg, fromRetry = false) {
+  if (sendBusy) return;
+  sendBusy = true;
+  const btn = document.getElementById('sendBtn');
+  btn.disabled = true;
+
+  // 重试时用户消息气泡还在页面上，避免重复插入
+  if (!fromRetry) appendMessage('user', msg);
+  const assistantDiv = appendMessage('assistant', ' ');
+  const bubble = assistantDiv.querySelector('.msg-bubble');
+  const body = assistantDiv.querySelector('.markdown-body');
+  const msgs = document.getElementById('chatMessages');
+
+  // 流式光标
+  const caret = document.createElement('span');
+  caret.className = 'stream-caret';
+  bubble.appendChild(caret);
+  const scroll = () => { msgs.scrollTop = msgs.scrollHeight; };
+
+  let fullText = '';
+  let ragRefs = [];
+
+  try {
+    const resp = await apiRequest(`${API_BASE}/chat/`, {
+      method: 'POST',
+      body: JSON.stringify({
+        message: msg,
+        conversation_id: conversationId,
+        stream: true,
+      }),
+    });
+    if (!resp.ok) {
+      const errBody = await resp.json().catch(() => ({}));
+      throw new Error(errBody.detail || `HTTP ${resp.status}`);
+    }
+
+    // 解析 SSE 流
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buf = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf('\n\n')) >= 0) {
+        const raw = buf.slice(0, idx);
+        buf = buf.slice(idx + 2);
+        const dataLine = raw.split('\n').find(l => l.startsWith('data:'));
+        if (!dataLine) continue;
+        let evt;
+        try { evt = JSON.parse(dataLine.slice(5).trim()); } catch (e) { continue; }
+        if (evt.type === 'text') {
+          fullText += evt.content || '';
+          body.textContent = fullText;
+          scroll();
+        } else if (evt.type === 'tool_call') {
+          // 工具调用中 — 在气泡顶部显示状态
+          const status = document.createElement('div');
+          status.className = 'tool-status';
+          status.textContent = `🔧 正在调用 ${evt.name || '工具'}…`;
+          status.style.cssText = 'font-size:0.75rem;color:var(--accent);padding:6px 0;animation:pulse 1.5s infinite;';
+          bubble.insertBefore(status, body);
+        } else if (evt.type === 'tool_result') {
+          // 移除状态指示器
+          const statuses = bubble.querySelectorAll('.tool-status');
+          statuses.forEach(s => s.remove());
+          // 显示工具结果摘要
+          const badge = document.createElement('div');
+          badge.className = 'tool-badge';
+          badge.textContent = `✅ ${evt.name || '工具'} 完成`;
+          badge.style.cssText = 'font-size:0.7rem;color:var(--text-muted);padding:2px 0 4px;';
+          bubble.insertBefore(badge, body);
+        } else if (evt.type === 'rag_ref') {
+          ragRefs = evt.documents || [];
+        } else if (evt.type === 'done') {
+          if (evt.conversation_id) conversationId = evt.conversation_id;
+        } else if (evt.type === 'error') {
+          throw new Error(evt.message || '生成出错');
+        }
+      }
+    }
+
+    caret.remove();
+    if (!fullText.trim()) throw new Error('空响应');
+
+    // RAG 来源引用
+    if (ragRefs.length) {
+      const ref = document.createElement('div');
+      ref.className = 'rag-ref';
+      ref.textContent = '📚 参考知识库：' + ragRefs.join('、');
+      bubble.insertBefore(ref, body);
+    }
+
+    // 打字机效果
+    await new Promise((resolve) => {
+      let i = 0;
+      const step = 4;
+      const tick = () => {
+        i = Math.min(i + step, fullText.length);
+        body.textContent = fullText.slice(0, i);
+        scroll();
+        if (i < fullText.length) requestAnimationFrame(tick);
+        else resolve();
+      };
+      tick();
+    });
+
+    // 最终 markdown 渲染 + 代码高亮
+    body.innerHTML = renderMarkdown(fullText);
+    enhanceCodeBlocks(assistantDiv);
+    scroll();
+    loadConversations();
+
+  } catch (e) {
+    caret.remove();
+    body.textContent = '';
+    const errDiv = document.createElement('div');
+    errDiv.style.color = 'var(--red)';
+    errDiv.textContent = '❌ 发送失败：' + e.message;
+    body.appendChild(errDiv);
+    const retryBtn = document.createElement('button');
+    retryBtn.className = 'btn btn-ghost retry-btn';
+    retryBtn.textContent = '↻ 重试';
+    retryBtn.onclick = () => { assistantDiv.remove(); sendMessageWith(msg, true); };
+    body.appendChild(retryBtn);
+    toast('发送失败: ' + e.message, 'error');
+  } finally {
+    sendBusy = false;
+    btn.disabled = false;
+    document.getElementById('chatInput').focus();
+  }
+}
+
+function appendMessage(role, content) {
+  const msgs = document.getElementById('chatMessages');
+  const div = document.createElement('div');
+  div.className = `message ${role}`;
+  const bodyHtml = role === 'user'
+    ? escapePlain(content).replace(/\n/g, '<br>')
+    : renderMarkdown(content);
+  div.innerHTML = `
+    <div class="msg-avatar">${role === 'user' ? 'U' : 'D'}</div>
+    <div class="msg-bubble"><div class="markdown-body">${bodyHtml}</div></div>`;
+  msgs.appendChild(div);
+  if (role === 'assistant') enhanceCodeBlocks(div);
+  msgs.scrollTop = msgs.scrollHeight;
+  return div;
+}
+
+function newChat() {
+  conversationId = null;
+  document.getElementById('chatMessages').innerHTML = '';
+  appendMessage('assistant', '新对话已开始。有什么我可以帮你的？');
+  toast('新对话已创建');
+  loadConversations();
+  document.querySelectorAll('.conv-item').forEach(i => i.classList.remove('active'));
+}
+
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+
+// ── Memory ────────────────────────────────────────────
+
+async function loadMemories() {
+  try {
+    const resp = await fetch(`${API_BASE}/memories/`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    // 后端返回结构: {"memory": [...], "user": [...]}
+    const memory = data.memory || data.entries || data.memory_entries || [];
+    const user = data.user || data.user_entries || [];
+    renderMemories(memory, user);
+  } catch {
+    const grid = document.getElementById('memoryGrid');
+    grid.innerHTML = '<div class="card"><div class="card-content" style="color:var(--text-muted)">记忆加载失败，请确认服务已启动。</div></div>';
+  }
+}
+
+function renderMemories(memories, users) {
+  const grid = document.getElementById('memoryGrid');
+  let html = '';
+  memories.forEach((m, i) => {
+    const text = typeof m === 'string' ? m : (m.content || '');
+    html += `<div class="card">
+      <div class="card-header">
+        <span class="card-tag memory">MEMORY</span>
+        <div class="card-actions">
+          <button class="card-action danger" onclick="deleteMemory('memory',${i})">删除</button>
+        </div>
+      </div>
+      <div class="card-content">${escapeHtml(text)}</div>
+    </div>`;
+  });
+  users.forEach((u, i) => {
+    const text = typeof u === 'string' ? u : (u.content || '');
+    html += `<div class="card">
+      <div class="card-header">
+        <span class="card-tag user">USER</span>
+        <div class="card-actions">
+          <button class="card-action danger" onclick="deleteMemory('user',${i})">删除</button>
+        </div>
+      </div>
+      <div class="card-content">${escapeHtml(text)}</div>
+    </div>`;
+  });
+  grid.innerHTML = html || '<div class="card"><div class="card-content" style="color:var(--text-muted)">暂无记忆条目。在上方输入框添加第一条记忆吧。</div></div>';
+  document.getElementById('memoryCount').textContent = memories.length + users.length;
+}
+
+async function addMemory() {
+  const input = document.getElementById('memoryInput');
+  const target = document.getElementById('memoryTarget').value;
+  const content = input.value.trim();
+  if (!content) return;
+
+  try {
+    const resp = await fetch(`${API_BASE}/memories/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target: target, content: content }),
+    });
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${resp.status}`);
+    }
+    input.value = '';
+    await loadMemories();
+    toast(`已添加到 ${target === 'memory' ? 'MEMORY.md' : 'USER.md'}`);
+  } catch (e) {
+    toast('保存失败: ' + e.message, 'error');
+  }
+}
+
+async function deleteMemory(target, index) {
+  try {
+    // 先获取列表，找到对应条目的完整文本
+    const resp = await fetch(`${API_BASE}/memories/`);
+    const data = await resp.json();
+    const entries = target === 'memory'
+      ? (data.memory || data.entries || data.memory_entries || [])
+      : (data.user || data.user_entries || []);
+    const entry = entries[index];
+    if (entry == null) { await loadMemories(); return; }
+    const entryText = typeof entry === 'string' ? entry : (entry.content || '');
+
+    // 后端 DELETE 接口需要精确匹配的 old_text
+    const delResp = await fetch(`${API_BASE}/memories/`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target: target, old_text: entryText }),
+    });
+    if (!delResp.ok) {
+      const err = await delResp.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${delResp.status}`);
+    }
+    await loadMemories();
+    toast('已删除');
+  } catch (e) {
+    toast('删除失败: ' + e.message, 'error');
+  }
+}
+
+// ── Skills ────────────────────────────────────────────
+
+async function loadSkills() {
+  try {
+    const resp = await fetch(`${API_BASE}/skills/`);
+    if (!resp.ok) { showBuiltInSkills(); return; }
+    const data = await resp.json();
+    renderSkills(data.skills || data);
+  } catch {
+    showBuiltInSkills();
+  }
+}
+
+function showBuiltInSkills() {
+  // Built-in skills as fallback
+  renderSkills([
+    {name:'code-review',category:'software-development',description:'全面代码审查：安全漏洞、性能瓶颈、代码规范、逻辑正确性'},
+    {name:'git-workflow',category:'software-development',description:'Git工作流自动化：分支策略、Conventional Commits、PR模板'},
+    {name:'python-debug',category:'software-development',description:'Python调试全指南：pdb、logging、traceback、性能剖析'},
+    {name:'fastapi-dev',category:'software-development',description:'FastAPI开发指南：路由、依赖注入、Pydantic、测试'},
+    {name:'sql-optimize',category:'data-science',description:'SQL查询优化：EXPLAIN分析、索引策略、反模式识别'},
+    {name:'api-doc-gen',category:'software-development',description:'API文档生成：OpenAPI/Swagger、Markdown文档结构'},
+    {name:'wechat-bot-dev',category:'software-development',description:'微信机器人开发：三大平台对比、消息处理、踩坑记录'},
+  ]);
+}
+
+function renderSkills(skills) {
+  const grid = document.getElementById('skillsGrid');
+  grid.innerHTML = skills.map(s => `
+    <div class="skill-card" onclick="showSkillDetail('${s.name}')">
+      <div class="skill-name">${s.name}</div>
+      <div class="skill-desc">${s.description || ''}</div>
+      <div class="skill-category">${s.category || ''}</div>
+    </div>
+  `).join('');
+  document.getElementById('skillsCount').textContent = skills.length;
+}
+
+async function showSkillDetail(name) {
+  const detail = document.getElementById('skillDetail');
+  detail.style.display = 'block';
+  detail.innerHTML = '<div class="typing-indicator"><span></span><span></span><span></span></div> 加载中…';
+  try {
+    const resp = await fetch(`${API_BASE}/skills/${name}`);
+    if (!resp.ok) throw new Error('Not found');
+    const data = await resp.json();
+    detail.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:start;margin-bottom:16px;">
+        <div>
+          <h3 style="font-family:var(--font-mono);color:var(--accent);font-size:1.2rem;">${data.name || name}</h3>
+          <div style="color:var(--text-muted);font-size:0.8rem;margin-top:4px;">${data.category || ''}</div>
+        </div>
+        <button class="btn btn-ghost" onclick="document.getElementById('skillDetail').style.display='none'" style="font-size:0.8rem;">关闭</button>
+      </div>
+      <pre style="background:var(--bg-primary);border-radius:var(--radius);padding:16px;overflow-x:auto;font-size:0.82rem;color:var(--text-secondary);white-space:pre-wrap;">${escapeHtml(data.content || data.description || 'No details')}</pre>
+    `;
+  } catch {
+    detail.innerHTML = '<div style="color:var(--text-muted);text-align:center;padding:24px;">技能详情加载失败</div>';
+  }
+}
+
+// ── Cron ──────────────────────────────────────────────
+
+function showAddCron() {
+  document.getElementById('cronForm').style.display = 'block';
+}
+
+async function loadCronJobs() {
+  try {
+    const resp = await fetch(`${API_BASE}/cron/`);
+    const data = resp.ok ? await resp.json() : { jobs: [] };
+    renderCronJobs(data.jobs || []);
+  } catch {
+    renderCronJobs(JSON.parse(localStorage.getItem('devai_cron') || '[]'));
+  }
+}
+
+function renderCronJobs(jobs) {
+  const list = document.getElementById('cronList');
+  list.innerHTML = jobs.length ? jobs.map(j => `
+    <div class="job-card">
+      <div class="job-status ${j.enabled !== false ? 'active' : 'paused'}"></div>
+      <div class="job-info">
+        <div class="job-name">${escapeHtml(j.name || '未命名')}</div>
+        <div class="job-desc">${escapeHtml(j.description || '')}</div>
+        <div class="job-schedule">${escapeHtml(typeof j.schedule === 'object' ? JSON.stringify(j.schedule) : j.schedule || '')}</div>
+      </div>
+      <button class="btn btn-ghost" onclick="deleteCron('${j.id}')" style="font-size:0.78rem;color:var(--red)">删除</button>
+    </div>
+  `).join('') : '<div class="card"><div class="card-content" style="color:var(--text-muted);text-align:center;">暂无定时任务</div></div>';
+}
+
+async function createCron() {
+  const name = document.getElementById('cronName').value.trim();
+  const desc = document.getElementById('cronDesc').value.trim();
+  const prompt = document.getElementById('cronPrompt').value.trim();
+  const scheduleRaw = document.getElementById('cronSchedule').value.trim();
+  if (!name || !prompt) { toast('请填写名称和提示词', 'error'); return; }
+
+  // Parse schedule
+  let schedule = {};
+  if (scheduleRaw.startsWith('every=')) {
+    schedule = { type: 'interval', value: scheduleRaw.replace('every=', '') };
+  } else if (scheduleRaw.startsWith('cron=')) {
+    schedule = { type: 'cron', value: scheduleRaw.replace('cron=', '') };
+  }
+
+  const job = { id: Date.now().toString(36), name, description: desc, prompt, schedule, enabled: true };
+
+  try {
+    const resp = await fetch(`${API_BASE}/cron/`, {
+      method: 'POST', 
+      body: JSON.stringify(job),
+    });
+    if (resp.ok) {
+      document.getElementById('cronForm').style.display = 'none';
+      ['cronName','cronDesc','cronPrompt','cronSchedule'].forEach(id => document.getElementById(id).value = '');
+      loadCronJobs();
+      toast('任务已创建');
+    } else {
+      // Fallback to localStorage
+      const jobs = JSON.parse(localStorage.getItem('devai_cron') || '[]');
+      jobs.push(job);
+      localStorage.setItem('devai_cron', JSON.stringify(jobs));
+      document.getElementById('cronForm').style.display = 'none';
+      loadCronJobs();
+      toast('任务已创建 (本地)');
+    }
+  } catch {
+    const jobs = JSON.parse(localStorage.getItem('devai_cron') || '[]');
+    jobs.push(job);
+    localStorage.setItem('devai_cron', JSON.stringify(jobs));
+    document.getElementById('cronForm').style.display = 'none';
+    loadCronJobs();
+    toast('任务已创建 (本地)');
+  }
+}
+
+async function deleteCron(id) {
+  try {
+    await fetch(`${API_BASE}/cron/${id}`, { method: 'DELETE' });
+  } catch {}
+  const jobs = JSON.parse(localStorage.getItem('devai_cron') || '[]').filter(j => j.id !== id);
+  localStorage.setItem('devai_cron', JSON.stringify(jobs));
+  loadCronJobs();
+  toast('任务已删除');
+}
+
+// ── Stats ─────────────────────────────────────────────
+
+function loadStats() {
+  const localStats = {
+    conversations: JSON.parse(localStorage.getItem('devai_conversations') || '[]').length || 0,
+    memories: (JSON.parse(localStorage.getItem('devai_memories') || '[]').length || 0) + (JSON.parse(localStorage.getItem('devai_users') || '[]').length || 0),
+    skills: 7,
+    cronJobs: JSON.parse(localStorage.getItem('devai_cron') || '[]').length || 0,
+  };
+  document.getElementById('statsGrid').innerHTML = `
+    <div class="stat-card"><div class="stat-value">${localStats.conversations}</div><div class="stat-label">对话次数</div></div>
+    <div class="stat-card"><div class="stat-value">${localStats.memories}</div><div class="stat-label">记忆条目</div></div>
+    <div class="stat-card"><div class="stat-value">${localStats.skills}</div><div class="stat-label">已安装技能</div></div>
+    <div class="stat-card"><div class="stat-value">${localStats.cronJobs}</div><div class="stat-label">定时任务</div></div>
+  `;
+}
+
+// ── Init ──────────────────────────────────────────────
+
+async function init() {
+  const input = document.getElementById('chatInput');
+  input.addEventListener('input', () => {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 160) + 'px';
+  });
+
+  // Pre-load skills sidebar count
+  document.getElementById('skillsCount').textContent = '7';
+
+  // Restore memories from localStorage for display
+  const memories = JSON.parse(localStorage.getItem('devai_memories') || '[]');
+  const users = JSON.parse(localStorage.getItem('devai_users') || '[]');
+  document.getElementById('memoryCount').textContent = memories.length + users.length;
+
+  // 初始化主题 + 自动登录 + 加载会话历史
+  initTheme();
+  await autoLoginIfNeeded();
+  loadConversations();
+}
+
+document.addEventListener('DOMContentLoaded', init);
+
+// ── Knowledge Base ───────────────────────────────────────
+
+async function loadKnowledge() {
+  try {
+    const resp = await fetch(`${API_BASE}/knowledge/`, {
+      headers: { 'Authorization': 'Bearer ' + getAuthToken() }
+    });
+    if (!resp.ok) {
+      showLocalKnowledge();
+      return;
+    }
+    const data = await resp.json();
+    renderKnowledge(data.documents || data);
+  } catch {
+    showLocalKnowledge();
+  }
+}
+
+function showLocalKnowledge() {
+  const docs = JSON.parse(localStorage.getItem('devai_knowledge') || '[]');
+  renderKnowledge(docs);
+}
+
+function renderKnowledge(docs) {
+  const grid = document.getElementById('knowledgeGrid');
+  if (!docs || docs.length === 0) {
+    grid.innerHTML = '<div class="card"><div class="card-content" style="color:var(--text-muted);text-align:center;">知识库为空<br><br>点击右上角"添加文档"按钮开始使用 RAG 功能</div></div>';
+    document.getElementById('knowledgeCount').textContent = '0';
+    return;
+  }
+  
+  let html = '';
+  docs.forEach(doc => {
+    html += `<div class="card">
+      <div class="card-header">
+        <span class="card-tag" style="background:var(--accent-soft);color:var(--accent);">📚 KB</span>
+        <div class="card-actions">
+          <button class="card-action danger" onclick="removeKnowledge('${doc.id}')">删除</button>
+        </div>
+      </div>
+      <div class="card-content"><strong>${escapeHtml(doc.title || doc.path || 'Untitled')}</strong></div>
+      <div class="card-content" style="margin-top:8px;font-size:0.78rem;color:var(--text-muted);">
+        📄 ${doc.chunks || 0} 分块 | 📁 ${doc.metadata?.file_type || '?'} | 🕐 ${doc.updated_at || ''}
+      </div>
+    </div>`;
+  });
+  grid.innerHTML = html;
+  document.getElementById('knowledgeCount').textContent = docs.length;
+}
+
+function showAddKnowledge() {
+  document.getElementById('knowledgeForm').style.display = 'block';
+}
+
+async function addKnowledge() {
+  const path = document.getElementById('knowledgePath').value.trim();
+  const title = document.getElementById('knowledgeTitle').value.trim();
+  const text = document.getElementById('knowledgeText').value.trim();
+
+  // 方式二：粘贴文本 → add_content
+  if (text) {
+    await addContentToKnowledge(title, text);
+    return;
+  }
+
+  // 方式三：服务器本地路径
+  if (!path) {
+    toast('请输入文件路径或粘贴文本内容', 'error');
+    return;
+  }
+  try {
+    const resp = await fetch(`${API_BASE}/knowledge/`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + getAuthToken()
+      },
+      body: JSON.stringify({ action: 'add', path, title })
+    });
+
+    const data = await resp.json();
+    if (data.success) {
+      toast('文档已添加到知识库', 'success');
+      document.getElementById('knowledgeForm').style.display = 'none';
+      document.getElementById('knowledgePath').value = '';
+      document.getElementById('knowledgeTitle').value = '';
+      document.getElementById('knowledgeText').value = '';
+      loadKnowledge();
+    } else {
+      toast(data.error || '添加失败', 'error');
+    }
+  } catch (e) {
+    toast('添加失败：' + e.message, 'error');
+  }
+}
+
+async function addContentToKnowledge(title, content) {
+  try {
+    const resp = await fetch(`${API_BASE}/knowledge/`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + getAuthToken()
+      },
+      body: JSON.stringify({ action: 'add_content', title, content })
+    });
+    const data = await resp.json();
+    if (data.success) {
+      toast(data.message || '已添加到知识库', 'success');
+      document.getElementById('knowledgeForm').style.display = 'none';
+      document.getElementById('knowledgePath').value = '';
+      document.getElementById('knowledgeTitle').value = '';
+      document.getElementById('knowledgeText').value = '';
+      loadKnowledge();
+    } else {
+      toast(data.error || '添加失败', 'error');
+    }
+  } catch (e) {
+    toast('添加失败：' + e.message, 'error');
+  }
+}
+
+function uploadKnowledgeFile() {
+  const fileInput = document.getElementById('knowledgeFile');
+  const file = fileInput.files && fileInput.files[0];
+  if (!file) { toast('请先选择文件', 'error'); return; }
+  if (file.size > 10 * 1024 * 1024) { toast('文件过大（>10MB）', 'error'); return; }
+  const reader = new FileReader();
+  reader.onload = async () => {
+    const title = document.getElementById('knowledgeTitle').value.trim() || file.name.replace(/\.[^.]+$/, '');
+    await addContentToKnowledge(title, reader.result);
+    fileInput.value = '';
+  };
+  reader.readAsText(file);
+}
+
+async function removeKnowledge(docId) {
+  if (!confirm('确定要删除此文档吗？')) return;
+  
+  try {
+    const resp = await fetch(`${API_BASE}/knowledge/`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + getAuthToken()
+      },
+      body: JSON.stringify({ action: 'remove', doc_id: docId })
+    });
+    
+    const data = await resp.json();
+    if (data.success) {
+      toast('文档已删除', 'success');
+      loadKnowledge();
+    } else {
+      toast(data.error || '删除失败', 'error');
+    }
+  } catch (e) {
+    toast('删除失败：' + e.message, 'error');
+  }
+}
+
+async function searchKnowledge() {
+  const query = document.getElementById('knowledgeQuery').value.trim();
+  if (!query) {
+    toast('请输入搜索关键词', 'error');
+    return;
+  }
+  
+  const resultsDiv = document.getElementById('knowledgeResults');
+  resultsDiv.innerHTML = '<div class="typing-indicator"><span></span><span></span><span></span></div> 搜索中...';
+  
+  try {
+    const resp = await fetch(`${API_BASE}/knowledge/`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + getAuthToken()
+      },
+      body: JSON.stringify({ action: 'search', query, top_k: 5 })
+    });
+    
+    const data = await resp.json();
+    const result = (data && data.result) || '';
+
+    // 格式化搜索结果
+    let html = '';
+    if (result.includes('未找到')) {
+      html = '<div class="card"><div class="card-content" style="color:var(--text-muted);text-align:center;">' + escapeHtml(result) + '</div></div>';
+    } else {
+      // Markdown 渲染返回结果
+      html = '<div class="card"><div class="card-content markdown-body">' + renderMarkdown(result) + '</div></div>';
+    }
+
+    resultsDiv.innerHTML = html || '<div class="card"><div class="card-content" style="color:var(--text-muted);">无结果</div></div>';
+  } catch (e) {
+    resultsDiv.innerHTML = '<div class="card"><div class="card-content" style="color:var(--red);">搜索失败：' + e.message + '</div></div>';
+  }
+}
+
+
+
+</script>
+</body>
+</html>

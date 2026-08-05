@@ -1,0 +1,108 @@
+# DevAI 配置文件
+# 所有行为设置在这里配置（非敏感信息）
+# 敏感信息（API keys、tokens）请放在 ~/.devai/.env
+
+# ── Agent ──
+agent:
+  # 默认模型（provider:model 格式，如 "deepseek:deepseek-chat"）
+  model: "deepseek:deepseek-chat"
+  # 推理努力级别：low / medium / high / xhigh / max
+  effort: "xhigh"
+  # 最大工具调用迭代次数
+  max_iterations: 100
+  # 编码上下文模式：auto / focus / on / off
+  coding_context: "auto"
+
+# ── 记忆 ──
+memory:
+  # MEMORY.md 字符预算
+  memory_char_limit: 2200
+  # USER.md 字符预算
+  user_char_limit: 1375
+  # 外部 MemoryProvider（如 "honcho", "mem0"）
+  provider: null
+  # 后台复盘间隔（轮数）
+  review_nudge_interval: 10
+
+# ── 技能 ──
+skills:
+  # 技能目录
+  skills_dir: "~/.devai/skills"
+  # 外部技能目录
+  external_dirs: []
+  # 禁用的技能列表
+  disabled: []
+  # 技能策展人
+  curator:
+    enabled: true
+    # 运行间隔（小时）
+    interval_hours: 168  # 7 天
+    # 最小空闲时间（小时）
+    min_idle_hours: 2
+    # 标记为 stale 的天数
+    stale_after_days: 30
+    # 自动归档的天数
+    archive_after_days: 90
+    # LLM 合并 pass（额外 API 调用）
+    consolidate: false
+
+# ── 上下文 ──
+context:
+  # 压缩阈值（上下文的百分比）
+  compression_threshold: 0.75
+  # 保护头消息数
+  protect_first_n: 3
+  # 保护尾消息数
+  protect_last_n: 6
+  # 上下文引擎："compressor"（默认）或插件引擎名
+  engine: "compressor"
+
+# ── 子代理 ──
+delegation:
+  # 最大并发子代理数
+  max_concurrent_children: 5
+  # 最大嵌套深度
+  max_spawn_depth: 3
+  # 子代理自动批准危险命令（网关/定时任务时建议 true）
+  subagent_auto_approve: false
+
+# ── 工具集 ──
+toolsets:
+  # 启用的工具集
+  - core
+  - file
+  - terminal
+  - web
+  - skills
+
+# ── 消息平台 ──
+platforms:
+  # 启用的平台列表
+  enabled: []
+  # 平台特定配置
+  wecom:
+    corp_id: ""
+    agent_id: ""
+    secret: ""
+    token: ""
+    encoding_aes_key: ""
+  feishu:
+    app_id: ""
+    app_secret: ""
+  wechat_mp:
+    app_id: ""
+    app_secret: ""
+    token: ""
+
+# ── 定时任务 ──
+cron:
+  # 任务输出交付目标（如 "origin" / "local" / "wecom:home"）
+  default_delivery: "origin"
+  # 失败重试次数
+  max_retries: 2
+
+# ── 日志 ──
+logging:
+  level: "INFO"
+  # 保留天数
+  retention_days: 30

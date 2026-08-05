@@ -1,0 +1,39 @@
+# LiteLLM Proxy 配置文件
+# DevAI (Claude Agent SDK) → LiteLLM Proxy → 通义千问 API
+# LiteLLM 原生支持 Anthropic Messages API 格式输入，自动转换为目标 API 格式
+
+general_settings:
+  master_key: devai-local-master-key
+
+model_list:
+  # 通义千问 Qwen-Plus — 主要模型
+  - model_name: qwen-plus
+    litellm_params:
+      model: openai/qwen-plus
+      api_base: https://dashscope.aliyuncs.com/compatible-mode/v1
+      api_key: ${QWEN_API_KEY}
+      max_tokens: 8192
+
+  # 通义千问 Qwen-Max — 旗舰模型（复杂推理任务）
+  - model_name: qwen-max
+    litellm_params:
+      model: openai/qwen-max
+      api_base: https://dashscope.aliyuncs.com/compatible-mode/v1
+      api_key: ${QWEN_API_KEY}
+      max_tokens: 8192
+
+  # 通义千问 Qwen-Turbo — 轻量快速模型
+  - model_name: qwen-turbo
+    litellm_params:
+      model: openai/qwen-turbo
+      api_base: https://dashscope.aliyuncs.com/compatible-mode/v1
+      api_key: ${QWEN_API_KEY}
+      max_tokens: 8192
+
+litellm_settings:
+  drop_params: true
+
+router_settings:
+  num_retries: 3
+  retry_after: 2
+  timeout: 120
