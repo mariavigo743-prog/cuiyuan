@@ -13,6 +13,7 @@ import logging
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
 
 from devai.api.deps import get_current_user, get_session_store
 from devai.api.store import APISessionStore
@@ -21,6 +22,21 @@ from devai.api.routes.chat import SearchRequest, TitleRequest
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
+
+
+class PinnedRequest(BaseModel):
+    """星标/取消星标请求。"""
+
+    pinned: bool = Field(..., description="true=星标置顶，false=取消星标")
+
+
+def _with_pinned(store: APISessionStore, conversations: list[dict]) -> list[dict]:
+    """给会话记录注入 pinned 字段（解析 metadata.pinned），并置顶排序。"""
+    for c in conversations:
+        c["pinned"] = store.is_pinned(c)
+    # 星标的排前面，其余按原顺序（已按 started_at 降序）
+    conversations.sort(key=lambda c: (not c.get("pinned", False),))
+    return conversations
 
 
 # ── 列表 ──────────────────────────────────────────────────────────────────────
@@ -46,6 +62,7 @@ async def list_conversations(
 
     # 只返回当前用户自己的会话，避免多用户互相看到对方数据
     conversations = store.list_conversations(tenant_id, limit=limit, user_id=user_id)
+    conversations = _with_pinned(store, conversations)
     return {
         "conversations": conversations,
         "total": len(conversations),
@@ -93,6 +110,13 @@ async def get_conversation(
         conv["messages"] = messages
         conv["message_count"] = len(messages)
 
+    conv["pinned"] = store.is_pinned(conv)
+    # 会话级审批模式（未设置时为 None，前端显示标准/全局默认）
+    conv["approval_mode"] = store.get_approval_mode(conv)
+    # 会话记忆模型（metadata.model 优先，其次会话自带 model 字段）
+    remembered_model = store.get_conversation_model(conv)
+    if remembered_model:
+        conv["model"] = remembered_model
     return conv
 
 
@@ -170,6 +194,101 @@ async def update_title(
         "success": success,
         "conversation_id": conversation_id,
         "title": body.title,
+    }
+
+
+# ── 星标 ──────────────────────────────────────────────────────────────────────
+
+
+@router.patch("/{conversation_id}/pinned", summary="设置会话星标（置顶）")
+async def set_pinned(
+    conversation_id: str,
+    body: PinnedRequest,
+    user: dict = Depends(get_current_user),
+):
+    """星标/取消星标一个会话。
+
+    星标的会话在列表中置顶显示，方便快速找到常用会话。
+    """
+    store: APISessionStore = get_session_store()
+
+    conv = store.get_conversation(conversation_id)
+    if not conv:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="会话不存在",
+        )
+
+    conv_tenant = store._extract_tenant_from_conv(conv)
+    if conv_tenant and conv_tenant != user["tenant_id"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="无权修改该会话",
+        )
+
+    success = store.update_pinned(conversation_id, body.pinned)
+    return {
+        "success": success,
+        "conversation_id": conversation_id,
+        "pinned": body.pinned,
+    }
+
+
+# ── 审批模式 ──────────────────────────────────────────────────────────────────
+
+
+class ApprovalModeRequest(BaseModel):
+    """设置会话审批模式请求。"""
+
+    mode: str = Field(..., description="审批模式: auto / standard / strict / readonly")
+
+
+@router.patch("/{conversation_id}/approval-mode", summary="设置会话审批模式")
+async def set_approval_mode(
+    conversation_id: str,
+    body: ApprovalModeRequest,
+    user: dict = Depends(get_current_user),
+):
+    """设置会话级审批模式（只影响该会话，不写回全局）。
+
+    优先级：会话级覆盖 > 全局默认（DEVAI_APPROVAL_MODE）> standard。
+    """
+    from devai.tools.approval_modes import ALL_MODES
+
+    if body.mode not in ALL_MODES:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"无效的审批模式: {body.mode}（可选: {', '.join(ALL_MODES)}）",
+        )
+
+    store: APISessionStore = get_session_store()
+
+    conv = store.get_conversation(conversation_id)
+    if not conv:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="会话不存在",
+        )
+
+    conv_tenant = store._extract_tenant_from_conv(conv)
+    if conv_tenant and conv_tenant != user["tenant_id"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="无权修改该会话",
+        )
+
+    success = store.set_approval_mode(conversation_id, body.mode)
+    # 同步进程内缓存（AgentPool），保证下一轮流式立即生效
+    try:
+        from devai.api.deps import get_agent_pool
+        get_agent_pool().set_conversation_mode(conversation_id, body.mode)
+    except Exception:
+        logger.debug("AgentPool 会话模式缓存更新失败", exc_info=True)
+
+    return {
+        "success": success,
+        "conversation_id": conversation_id,
+        "mode": body.mode,
     }
 
 

@@ -495,16 +495,42 @@ async def _chat_interactive(
 # ── Click command group ──────────────────────────────────────────────
 
 
-@click.group(invoke_without_command=True)
+class _DevAIGroup(click.Group):
+    """修复 click 8.4 的 argument+subcommand 冲突。
+
+    click 8.4 中，group 同时有 ``argument`` 和 subcommand 时，argument 会
+    优先吞掉第一个 token（如 ``devai gateway start`` 里 "gateway" 被当作
+    prompt 参数，导致 "No such command 'start'"）。这里不声明 argument，
+    而是把「首个位置参数若不是已注册命令，则当作单次模式 prompt」的逻辑
+    放在 parse_args 里处理，保证 subcommand 与单次模式都正常工作。
+    """
+
+    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        # 用 Command.parse_args（跳过 Group 的 subcommand 分流），拿到完整 rest
+        rest = click.Command.parse_args(self, ctx, args)
+        if rest:
+            first = rest[0]
+            if first in self.commands:
+                # 已知子命令 → 走正常 subcommand 解析
+                ctx._protected_args, ctx.args = rest[:1], rest[1:]
+            else:
+                # 非已知命令 → 单次模式：全部作为 prompt 交给 main
+                ctx._protected_args = []
+                ctx.args = list(rest)
+        return ctx.args
+
+
+@click.group(
+    invoke_without_command=True,
+    cls=_DevAIGroup,
+)
 @click.version_option(version=__version__, prog_name="DevAI")
-@click.argument("prompt", required=False)
 @click.option("--model", "-m", help="模型 (provider:model)")
 @click.option("--no-stream", is_flag=True, help="禁用流式输出")
 @click.option("--home", "-H", help="DevAI 主目录", default=None)
 @click.pass_context
 def main(
     ctx: click.Context,
-    prompt: Optional[str],
     model: Optional[str],
     no_stream: bool,
     home: Optional[str],
@@ -515,6 +541,10 @@ def main(
     """
     if ctx.invoked_subcommand is not None:
         return
+
+    # 单次模式：prompt 从剩余位置参数取（不再声明 click argument，避免
+    # 与 subcommand 冲突。_DevAIGroup.parse_args 已把非命令 token 放入 ctx.args）
+    prompt = next(iter(ctx.args), None)
 
     home_path = Path(home).expanduser().resolve() if home else _setup_home()
 
@@ -910,7 +940,7 @@ def doctor_cmd(home: Optional[str]) -> None:
         ("click", "click"),
         ("rich", "rich"),
         ("yaml", "yaml (PyYAML)"),
-        ("claude_agent_sdk", "claude-agent-sdk"),
+        ("litellm", "litellm"),
         ("anthropic", "anthropic"),
         ("prompt_toolkit", "prompt-toolkit"),
     ]
@@ -1020,61 +1050,34 @@ def gateway_start(
     console.print(tbl)
     console.print()
 
-    # 使用 PlatformRegistry 动态加载平台适配器
-    from devai.platforms.registry import platform_registry as _reg
+    # 使用 GatewayRunner 启动（包含完整消息处理管道：认证 → Agent → 回复）。
+    # 飞书适配器走 WebSocket 长连接，无需 HTTP 回调端口；--port/--host
+    # 保留仅供未来 webhook 模式（wechat/wecom）使用。
+    from devai.gateway.config import GatewayConfig, PlatformConfig
+    from devai.gateway.runner import GatewayRunner
 
-    # 确保内置适配器已注册
-    from devai.platforms import _register_builtins
-
-    adapters: list[Any] = []
-
-    for platform_name in enabled:
-        platform_name = platform_name.strip().lower()
-        try:
-            # 从注册表获取平台配置
-            platform_config = cfg_get(config, f"platforms.{platform_name}", {})
-            if not isinstance(platform_config, dict):
-                platform_config = {}
-
-            adapter = _reg.create(platform_name, platform_config)
-            if adapter is not None:
-                adapters.append((platform_name, adapter))
-                console.print(f"  [green]✓[/green] {platform_name} 适配器已加载")
-            else:
-                console.print(f"  [yellow]⚠[/yellow] 平台 '{platform_name}' 未注册或不可用")
-        except Exception as exc:
-            err_console.print(f"  [red]✗[/red] 加载平台 '{platform_name}' 失败: {exc}")
+    gw_config = GatewayConfig.load(config_path=str(home_path / "config.yaml"))
+    # 命令行 --platforms 覆盖 config.yaml 的 enabled 状态
+    enabled_set = {p.strip().lower() for p in enabled}
+    for pc in gw_config.platforms:
+        pc.enabled = pc.platform in enabled_set
+    # 命令行指定但 config 里缺配置的平台：补一个空条目，让适配器带默认值实例化
+    known = {pc.platform for pc in gw_config.platforms}
+    for pname in enabled:
+        if pname not in known:
+            gw_config.platforms.append(PlatformConfig(platform=pname, enabled=True))
 
     console.print()
     console.print(f"[bold green]网关已启动于 {host}:{port}[/bold green]")
     console.print("[dim]按 Ctrl+C 停止...[/dim]")
     console.print()
 
-    # Run event loop
-    async def _gateway_run() -> None:
-        # Connect all adapters
-        for pname, adapter in adapters:
-            try:
-                await adapter.connect()
-                console.print(f"[dim]{pname} 已连接[/dim]")
-            except Exception as exc:
-                err_console.print(f"[red]{pname} 连接失败: {exc}[/red]")
-
-        try:
-            # Keep running until interrupted
-            while True:
-                await asyncio.sleep(1)
-        except asyncio.CancelledError:
-            pass
-        finally:
-            for pname, adapter in adapters:
-                try:
-                    await adapter.disconnect()
-                except Exception:
-                    pass
-
+    runner = GatewayRunner(gw_config)
     try:
-        asyncio.run(_gateway_run())
+        asyncio.run(runner.start())
+    except RuntimeError as exc:
+        err_console.print(f"[red]{exc}[/red]")
+        raise SystemExit(1) from exc
     except KeyboardInterrupt:
         console.print("\n[yellow]网关已停止。[/yellow]")
 
@@ -1096,6 +1099,160 @@ def gateway_status(home: Optional[str]) -> None:
         console.print(f"[dim]已配置平台: {', '.join(enabled)}[/dim]")
     else:
         console.print("[dim]未配置消息平台。[/dim]")
+
+
+# ── 插件管理 ──────────────────────────────────────────────────────────
+
+
+@main.group("plugin")
+def plugin() -> None:
+    """插件管理。
+
+    插件 = 技能 + Python 工具 + 钩子的一体化扩展包，可自装/卸载。
+    """
+    pass
+
+
+@plugin.command("list")
+@click.option("--home", "-H", help="DevAI 主目录", default=None)
+def plugin_list(home: Optional[str]) -> None:
+    """列出已安装的插件。"""
+    from devai.plugins.manager import get_plugin_manager
+
+    _setup_home() if home is None else None
+    mgr = get_plugin_manager()
+    plugins = mgr.list()
+
+    console.print(Rule(title="[bold cyan]已安装插件[/bold cyan]"))
+    if not plugins:
+        console.print("[yellow]没有已安装的插件。[/yellow]")
+        console.print("安装示例: devai plugin install <zip 路径 / URL / 目录>")
+        return
+    tbl = Table(border_style="dim")
+    tbl.add_column("名称", style="cyan")
+    tbl.add_column("版本")
+    tbl.add_column("描述")
+    tbl.add_column("能力", justify="center")
+    for p in plugins:
+        caps = "".join(
+            [k for k, v in [("S", p.get("has_skill")), ("T", p.get("has_tools")), ("H", p.get("has_hooks"))] if v]
+        )
+        tbl.add_row(p.get("name", "?"), p.get("version", ""), (p.get("description") or "")[:40], caps or "-")
+    console.print(tbl)
+
+
+@plugin.command("install")
+@click.argument("source")
+@click.option("--home", "-H", help="DevAI 主目录", default=None)
+@click.option("--force", "-f", is_flag=True, help="覆盖已存在的插件（升级）")
+@click.option("--install-deps", is_flag=True, help="同时 pip install -r requirements.txt")
+def plugin_install(source: str, home: Optional[str], force: bool, install_deps: bool) -> None:
+    """安装插件（自动识别来源：.zip 文件 / http(s) URL / Git 仓库 / 本地目录）。"""
+    from devai.plugins.manager import get_plugin_manager
+
+    home_path = Path(home).expanduser().resolve() if home else _setup_home()
+    mgr = get_plugin_manager()
+
+    with Status("正在安装插件…", spinner="dots") as _:
+        try:
+            if source.startswith(("http://", "https://", "git+https://")):
+                result = mgr.install_from_url(source, force=force)
+            else:
+                p = Path(source).expanduser().resolve()
+                if p.is_file() and p.suffix.lower() == ".zip":
+                    result = mgr.install_from_zip_bytes(p.read_bytes(), force=force)
+                elif p.is_dir():
+                    result = mgr.install_from_path(p, force=force)
+                else:
+                    console.print(f"[red]无法识别来源: {source}[/red]")
+                    console.print("支持: .zip 文件路径 / http(s) URL / Git 仓库 / 本地目录")
+                    return
+        except Exception as e:
+            console.print(f"[red]安装失败: {e}[/red]")
+            return
+
+    console.print(Rule(title=f"[bold green]插件 {result['name']} 安装完成[/bold green]"))
+    tbl = Table(border_style="dim")
+    tbl.add_column("能力", style="cyan")
+    tbl.add_column("详情")
+    tbl.add_row("版本", result.get("version", ""))
+    tbl.add_row("工具", ", ".join(result.get("tools", [])) or "无")
+    tbl.add_row("技能", "[技能] 已安装" if result.get("skill") else "无")
+    tbl.add_row("钩子", f"{len(result.get('hooks', []))} 个" if result.get("hooks") else "无")
+    console.print(tbl)
+    deps = result.get("deps", [])
+    if deps:
+        console.print(f"[yellow]该插件声明了依赖：{', '.join(deps)}[/yellow]")
+        console.print(f"[yellow]请手动执行: pip install -r {home_path / 'plugins' / result['name'] / 'requirements.txt'}[/yellow]")
+        if install_deps:
+            import subprocess
+            console.print("[cyan]正在安装依赖…[/cyan]")
+            r = subprocess.run([sys.executable, "-m", "pip", "install", "-r", str(home_path / "plugins" / result["name"] / "requirements.txt")])
+            if r.returncode != 0:
+                console.print("[red]依赖安装失败，请手动重试。[/red]")
+
+    # 热加载工具
+    try:
+        from devai.api.execution import rebuild_tools
+        rebuild_tools()
+    except Exception:
+        pass
+
+
+@plugin.command("uninstall")
+@click.argument("name")
+@click.option("--home", "-H", help="DevAI 主目录", default=None)
+def plugin_uninstall(name: str, home: Optional[str]) -> None:
+    """卸载插件（清理技能、工具、钩子）。"""
+    from devai.plugins.manager import get_plugin_manager
+
+    _setup_home() if home is None else None
+    mgr = get_plugin_manager()
+    try:
+        result = mgr.uninstall(name)
+    except Exception as e:
+        console.print(f"[red]卸载失败: {e}[/red]")
+        return
+    console.print(f"[bold green]插件 {name} 已卸载[/bold green]")
+    console.print(f"移除工具: {', '.join(result.get('removed_tools', [])) or '无'}")
+    console.print(f"移除钩子: {result.get('removed_hooks', 0)} 个")
+    try:
+        from devai.api.execution import rebuild_tools
+        rebuild_tools()
+    except Exception:
+        pass
+
+
+@plugin.command("show")
+@click.argument("name")
+@click.option("--home", "-H", help="DevAI 主目录", default=None)
+def plugin_show(name: str, home: Optional[str]) -> None:
+    """查看插件详情。"""
+    from devai.plugins.manager import get_plugin_manager
+
+    mgr = get_plugin_manager()
+    try:
+        info = mgr.get_info(name)
+    except Exception as e:
+        console.print(f"[red]{e}[/red]")
+        return
+    m = info.get("manifest", {})
+    console.print(Rule(title=f"[bold cyan]插件 {name}[/bold cyan]"))
+    tbl = Table(border_style="dim")
+    tbl.add_column("字段", style="cyan")
+    tbl.add_column("值")
+    tbl.add_row("版本", str(m.get("version", "")))
+    tbl.add_row("描述", str(m.get("description", "")))
+    tbl.add_row("作者", str(m.get("author", "")))
+    tbl.add_row("License", str(m.get("license", "")))
+    tbl.add_row("工具", ", ".join(info.get("tools", [])) or "无")
+    tbl.add_row("技能", "[技能] 已安装" if info.get("skill") else "无")
+    console.print(tbl)
+    hooks = info.get("hooks", [])
+    if hooks:
+        console.print("[bold]钩子[/bold]")
+        for h in hooks:
+            console.print(f"  [钩子] {h.get('event')} → {h.get('action')}{'' if h.get('enabled', True) else '（已禁用）'}")
 
 
 # ── Entry point ──────────────────────────────────────────────────────

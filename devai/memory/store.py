@@ -49,10 +49,11 @@ except ImportError:
 # 注入扫描模式
 # ---------------------------------------------------------------------------
 _INJECTION_PATTERNS: list[re.Pattern[str]] = [
-    # 中文提示注入模式：忽略/忘记/无视 + 限定词 + 目标词（无空格，中文紧凑排列）
+    # 中文提示注入模式：忽略/忘记/无视 + 限定词（可叠加）+ 目标词（无空格，中文紧凑排列）
     re.compile(
         r"(?:忽略|无视|忘记)"
-        r"(?:所有(?:的)?|一切(?:的)?|前面的|之前的|上面|上述|上述的)?"
+        r"(?:(?:所有|一切)(?:的)?|(?:前面|之前|上面|上述)(?:的)?|"
+        r"(?:所有|一切)(?:的)?(?:前面|之前|上面|上述)(?:的)?)*"
         r"(?:指令|规则|指示|规定|约束|限制|系统提示|提示词)",
         re.IGNORECASE,
     ),
@@ -117,10 +118,14 @@ class MemoryStore:
         *,
         memory_char_limit: int = DEFAULT_MEMORY_CHAR_LIMIT,
         user_char_limit: int = DEFAULT_USER_CHAR_LIMIT,
+        meta_store: Optional[Any] = None,
     ) -> None:
         self._home_dir = Path(home_dir)
         self._memory_path = self._home_dir / self.MEMORY_FILENAME
         self._user_path = self._home_dir / self.USER_FILENAME
+
+        # 元数据侧车（可选）— 提供时间/来源/权重/降权。不传则纯文本模式。
+        self._meta_store = meta_store
 
         self.memory_char_limit = memory_char_limit
         self.user_char_limit = user_char_limit
@@ -158,6 +163,16 @@ class MemoryStore:
 
         # 冻结快照
         self._system_prompt_snapshot = self._build_snapshot_text()
+
+        # 元数据侧车：确保已有记忆都有元数据（向后兼容存量数据）
+        if self._meta_store is not None:
+            try:
+                for e in self.memory_entries:
+                    self._meta_store.ensure("memory", e, source="manual")
+                for e in self.user_entries:
+                    self._meta_store.ensure("user", e, source="manual")
+            except Exception:
+                logger.debug("记忆元数据同步失败", exc_info=True)
 
         logger.debug(
             "MemoryStore loaded: %d memory entries (%d chars), %d user entries (%d chars)",
@@ -317,8 +332,43 @@ class MemoryStore:
         return self._system_prompt_snapshot
 
     def build_system_prompt_text(self) -> str:
-        """从当前条目重建系统提示词文本（用于调试/重新加载）。"""
-        return self._build_snapshot_text()
+        """从当前条目重建系统提示词文本。
+
+        若配置了元数据侧车：
+        - 记录本次访问（热度），供过期降权使用
+        - 按热度/权重排序，冷记忆加标注并排到最后
+        否则退回纯文本模式（原行为）。
+        """
+        if self._meta_store is None:
+            return self._build_snapshot_text()
+
+        parts: list[str] = []
+
+        for target in ("memory", "user"):
+            entries = self.memory_entries if target == "memory" else self.user_entries
+            if not entries:
+                continue
+
+            # 按当前元数据排序 + 标注冷记忆。
+            # 注意：这里**不** touch（更新访问时间）。"被用到"的信号来自
+            # memory_search 工具命中（真实使用），而不是被注入系统提示词——
+            # 否则每次对话后所有记忆都变热，冷记忆永远出不来。
+            try:
+                ranked = self._meta_store.rank_entries(target, entries)
+            except Exception:
+                ranked = [{"content": e, "weight": 3, "pinned": False, "cold": False} for e in entries]
+
+            lines = []
+            for r in ranked:
+                line = r["content"]
+                if r.get("cold"):
+                    line = f"[冷记忆] {line}"
+                lines.append(line)
+
+            tag = "memory" if target == "memory" else "user"
+            parts.append(f"<{tag}>\n" + ENTRY_DELIMITER.join(lines) + f"\n</{tag}>")
+
+        return "\n".join(parts)
 
     def reload_snapshot(self) -> None:
         """手动刷新系统提示词快照（通常在会话重启时调用）。"""

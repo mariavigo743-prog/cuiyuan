@@ -16,9 +16,43 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from devai.api.middleware import AuthMiddleware, TenantIsolationMiddleware
-from devai.api.routes import auth, chat, conversations, cron, knowledge, memories, skills
+from devai.api.routes import audit, auth, budget, bundles, chat, conversations, cron, export, guardian, hooks, knowledge, memories, plugins, settings, skills, stats, workspace
 
 logger = logging.getLogger(__name__)
+
+# 审批清理线程（daemon，shutdown 时由进程结束兜底）
+_approval_cleaner_thread = None
+
+
+def _start_approval_cleaner(interval: int = 120) -> None:
+    """启动后台线程定期回收过期的审批请求。
+
+    审批条目在客户端断连（CancelledError）时由 finally 清理，
+    但兜底清理防止任何遗漏路径导致注册表无限增长。
+    """
+    import threading
+
+    global _approval_cleaner_thread
+    if _approval_cleaner_thread is not None and _approval_cleaner_thread.is_alive():
+        return
+
+    def _run() -> None:
+        from devai.tools.approval import cleanup_expired
+
+        while True:
+            time.sleep(interval)
+            try:
+                cleaned = cleanup_expired(max_age=300)
+                if cleaned:
+                    logger.info("审批清理线程回收 %d 个过期条目", cleaned)
+            except Exception:
+                logger.debug("审批清理异常", exc_info=True)
+
+    _approval_cleaner_thread = threading.Thread(
+        target=_run, name="approval-cleaner", daemon=True,
+    )
+    _approval_cleaner_thread.start()
+    logger.info("审批清理线程已启动 (interval=%ds)", interval)
 
 
 # ── 生命周期管理 ──────────────────────────────────────────────────────────────
@@ -42,12 +76,56 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.exception("Cron 调度器启动失败")
 
+    # 启动记忆维护线程（每日自动整理 + 冲突检测 + 过期降权）
+    try:
+        from devai.memory.maintenance import start_maintenance
+        start_maintenance()
+        logger.info("记忆维护线程已启动")
+    except Exception:
+        logger.exception("记忆维护线程启动失败")
+
+    # 启动守护监控线程（事件驱动：磁盘/进程/URL/关键词）
+    try:
+        from devai.guardian import start_guardian
+        start_guardian()
+        logger.info("守护监控线程已启动")
+    except Exception:
+        logger.exception("守护监控线程启动失败")
+
+    # 启动审批过期清理线程（客户端断连/超时未清理的审批条目定期回收）
+    try:
+        _start_approval_cleaner()
+    except Exception:
+        logger.exception("审批清理线程启动失败")
+
+    # 连接 MCP 服务器并把工具合并进 agent 工具集
+    try:
+        from devai.api.execution import refresh_tools_with_mcp
+        await refresh_tools_with_mcp()
+    except Exception:
+        logger.exception("MCP 初始化失败")
+
     yield
     # Shutdown
     logger.info("DevAI API 正在关闭...")
     try:
         from devai.cron.scheduler import get_scheduler
         get_scheduler().stop()
+    except Exception:
+        pass
+    try:
+        from devai.memory.maintenance import stop_maintenance
+        stop_maintenance()
+    except Exception:
+        pass
+    try:
+        from devai.guardian import stop_guardian
+        stop_guardian()
+    except Exception:
+        pass
+    try:
+        from devai.tools.mcp_manager import shutdown as mcp_shutdown
+        await mcp_shutdown()
     except Exception:
         pass
     try:
@@ -164,8 +242,18 @@ def create_app() -> FastAPI:
     app.include_router(conversations.router, prefix="/api/v1")
     app.include_router(memories.router, prefix="/api/v1")
     app.include_router(skills.router, prefix="/api/v1")
+    app.include_router(bundles.router, prefix="/api/v1")
+    app.include_router(hooks.router, prefix="/api/v1")
     app.include_router(cron.router, prefix="/api/v1")
     app.include_router(knowledge.router, prefix="/api/v1")
+    app.include_router(export.router, prefix="/api/v1")
+    app.include_router(audit.router, prefix="/api/v1")
+    app.include_router(budget.router, prefix="/api/v1")
+    app.include_router(guardian.router, prefix="/api/v1")
+    app.include_router(plugins.router, prefix="/api/v1")
+    app.include_router(settings.router, prefix="/api/v1")
+    app.include_router(stats.router, prefix="/api/v1")
+    app.include_router(workspace.router, prefix="/api/v1")
 
     # ── 静态文件 (Dashboard) ─────────────────────────────────────────────────
     from fastapi.staticfiles import StaticFiles
@@ -174,6 +262,15 @@ def create_app() -> FastAPI:
     static_dir = Path(__file__).parent / "static"
     if static_dir.exists():
         app.mount("/dashboard", StaticFiles(directory=str(static_dir), html=True), name="dashboard")
+
+    # ── 截图目录 (/screenshots) — see_screen 工具截屏保存处，前端可渲染缩略图
+    import os as _os
+    screenshots_dir = Path(_os.environ.get("DEVAI_SCREENSHOTS_DIR", "") or (Path.home() / ".devai" / "screenshots"))
+    try:
+        screenshots_dir.mkdir(parents=True, exist_ok=True)
+        app.mount("/screenshots", StaticFiles(directory=str(screenshots_dir)), name="screenshots")
+    except OSError:
+        pass
 
     # ── 异常处理 ──────────────────────────────────────────────────────────────
     from fastapi.exceptions import RequestValidationError

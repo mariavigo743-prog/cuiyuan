@@ -240,6 +240,58 @@ def get_user_from_token(token: str) -> str:
     return str(payload.get("sub", ""))
 
 
+# ── 密码哈希管理 ──────────────────────────────────────────────────────────────
+
+# PBKDF2-HMAC-SHA256 参数（OWASP 推荐：至少 600k 迭代）
+PBKDF2_ITERATIONS: int = 600_000
+PBKDF2_SALT_BYTES: int = 16
+
+
+def hash_password(password: str, *, iterations: int = PBKDF2_ITERATIONS) -> str:
+    """对密码做 PBKDF2-HMAC-SHA256 加盐哈希。
+
+    存储格式: ``pbkdf2$sha256$<iter>$<salt_hex>$<hash_hex>``
+
+    Args:
+        password: 明文密码。
+        iterations: PBKDF2 迭代次数。
+
+    Returns:
+        包含算法、参数、盐和哈希的编码字符串。
+    """
+    salt = secrets.token_bytes(PBKDF2_SALT_BYTES)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+    return f"pbkdf2$sha256${iterations}${salt.hex()}${dk.hex()}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    """验证密码是否匹配存储的哈希。
+
+    使用 :func:`hmac.compare_digest` 防止时序攻击。
+    格式不合法时返回 False（不抛异常）。
+
+    Args:
+        password: 用户提供的明文密码。
+        stored_hash: 数据库中存储的哈希字符串。
+
+    Returns:
+        ``True`` 如果匹配。
+    """
+    try:
+        algo, digest, iters_s, salt_hex, hash_hex = stored_hash.split("$")
+        if algo != "pbkdf2" or digest != "sha256":
+            return False
+        dk = hashlib.pbkdf2_hmac(
+            "sha256",
+            password.encode("utf-8"),
+            bytes.fromhex(salt_hex),
+            int(iters_s),
+        )
+        return hmac.compare_digest(dk.hex(), hash_hex)
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
 # ── API Key 管理 ──────────────────────────────────────────────────────────────
 
 
@@ -292,20 +344,3 @@ def generate_api_key() -> tuple[str, str]:
 # ── 工具函数 ──────────────────────────────────────────────────────────────────
 
 
-def decode_token_no_verify(token: str) -> dict[str, Any]:
-    """解码 JWT payload 但不验证签名（仅用于调试/日志）。
-
-    警告：不要将解码结果用于鉴权决策。
-
-    Args:
-        token: JWT 字符串。
-
-    Returns:
-        解码后的 payload 字典。若无法解码则返回空字典。
-    """
-    try:
-        if token.startswith("Bearer "):
-            token = token[7:]
-        return jwt.decode(token, options={"verify_signature": False})
-    except Exception:
-        return {}

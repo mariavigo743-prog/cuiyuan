@@ -25,20 +25,21 @@ classifiers = [
 ]
 
 dependencies = [
-    "anthropic>=0.50.0",
-    "claude-agent-sdk>=0.1.0",
     "rich>=13.0.0",
     "pyyaml>=6.0",
     "python-dotenv>=1.0.0",
     "httpx>=0.27.0",
     "pydantic>=2.0.0",
-    "sqlite-fts4>=1.0.3",
     "click>=8.0.0",
     "prompt-toolkit>=3.0.0",
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.30.0",
     "python-jose[cryptography]>=3.3.0",
     "python-multipart>=0.0.12",
+    "websockets>=12.0",
+    # LLM 引擎 —— CLI/gateway/API 三端聊天都硬依赖（历史事故：不在声明里，
+    # pip install 后能启动、一聊天就 ImportError）
+    "litellm>=1.40.0",
 ]
 
 [project.optional-dependencies]
@@ -49,19 +50,19 @@ dev = [
     "ruff>=0.6.0",
     "mypy>=1.0.0",
 ]
-api = [
-    "fastapi>=0.115.0",
-    "uvicorn[standard]>=0.30.0",
-    "python-jose[cryptography]>=3.3.0",
-    "python-multipart>=0.0.12",
-    "httpx>=0.27.0",
+# API 依赖已并入主 dependencies，保留空 extra 兼容 `pip install -e ".[api]"`
+api = []
+# IM 平台网关（飞书官方 SDK；wecom/wechat_mp 用标准库+requests 方案不需要）
+gateway = [
+    "lark-oapi>=0.5.0",
 ]
-vector = [
-    "lancedb>=0.10.0",
-    "sentence-transformers>=3.0.0",
+# 屏幕理解 / 鼠标键盘接管 / 桌面版
+desktop = [
+    "pyautogui>=0.9.50",
+    "pywebview>=5.0.0",
 ]
 all = [
-    "devai-agent[dev,api,vector]",
+    "devai-agent[dev,gateway,desktop]",
 ]
 
 [project.scripts]

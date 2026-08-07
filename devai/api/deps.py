@@ -11,11 +11,26 @@ from fastapi import Depends, Header, HTTPException, Request, status
 
 from devai.api.pool import AgentPool
 from devai.api.store import APISessionStore
+from devai.api.tenants import TenantsStore
+from devai.utils import get_auth_dir
 
 # ── 模块级单例（惰性初始化）──────────────────────────────────────────────────
 
 _agent_pool: Optional[AgentPool] = None
 _session_store: Optional[APISessionStore] = None
+_tenants_store: Optional[TenantsStore] = None
+
+
+def get_tenants_store() -> TenantsStore:
+    """获取全局 TenantsStore 单例（惰性创建）。
+
+    Returns:
+        TenantsStore 实例，首次调用时创建。
+    """
+    global _tenants_store
+    if _tenants_store is None:
+        _tenants_store = TenantsStore(get_auth_dir() / "tenants.db")
+    return _tenants_store
 
 
 def get_agent_pool() -> AgentPool:
@@ -45,19 +60,26 @@ def get_session_store() -> APISessionStore:
 # ── 认证依赖 ─────────────────────────────────────────────────────────────────
 
 
-async def get_current_user(
-    authorization: str = Header(None),
-) -> dict:
-    """获取当前用户（当前已关闭校验，返回默认用户）。
+async def get_current_user(request: Request) -> dict:
+    """获取当前已认证用户。
 
-    需要重新开启 JWT 校验时，取消下方注释即可。
+    用户身份由 AuthMiddleware 在验证 JWT 后注入 ``request.state.user``。
+    若请求未经认证（未走到中间件注入），返回 401。
+
+    Returns:
+        用户字典: ``{"user_id", "tenant_id", "scopes", "jti"}``。
+
+    Raises:
+        HTTPException 401: 请求未认证。
     """
-    return {
-        "user_id": "default-user",
-        "tenant_id": "default",
-        "scopes": ["*"],
-        "jti": "",
-    }
+    user = getattr(request.state, "user", None)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="未认证",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return user
 
 
 async def get_current_tenant(
@@ -99,16 +121,13 @@ async def get_current_user_id(
 # ── 可选认证依赖（允许未登录访问）─────────────────────────────────────────────
 
 
-async def get_optional_user(
-    authorization: Optional[str] = Header(None),
-) -> Optional[dict]:
-    """可选认证依赖（当前直接返回默认用户）。"""
-    return {
-        "user_id": "default-user",
-        "tenant_id": "default",
-        "scopes": ["*"],
-        "jti": "",
-    }
+async def get_optional_user(request: Request) -> Optional[dict]:
+    """可选的认证依赖 —— 已认证时返回用户字典，否则返回 None。
+
+    Returns:
+        用户字典或 None。
+    """
+    return getattr(request.state, "user", None)
 
 
 # ── 权限范围依赖 ──────────────────────────────────────────────────────────────

@@ -46,6 +46,15 @@
   --font-mono: "JetBrains Mono", "Fira Code", "Cascadia Code", "Consolas", monospace;
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --transition: 200ms cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* 阴影（此前被引用但未定义，导致全部失效） */
+  --shadow-sm: 0 1px 2px rgba(45, 45, 45, 0.06);
+  --shadow-md: 0 4px 12px rgba(45, 45, 45, 0.08);
+  --shadow-lg: 0 12px 32px rgba(45, 45, 45, 0.12);
+
+  /* 语义色（补充被引用但未定义的颜色） */
+  --amber: #f5a623;
+  --amber-soft: rgba(245, 166, 35, 0.12);
 }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -85,16 +94,20 @@ body {
 }
 
 .header-logo {
-  font-family: var(--font-mono);
-  font-size: 1.1rem;
-  font-weight: 700;
-  color: var(--accent);
-  letter-spacing: -0.5px;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 8px;
 }
-.header-logo span { color: var(--text-muted); font-weight: 400; }
+.header-tagline {
+  font-size: 0.72rem;
+  font-weight: 400;
+  color: var(--text-muted);
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  font-family: 'KaiTi', '楷体', 'STKaiti', '华文楷体', serif;
+  line-height: 1;
+  margin-bottom: 2px;  /* 与图片底部视觉对齐 */
+}
 .logo-img {
   height: 28px;
   width: auto;
@@ -151,6 +164,7 @@ body {
   width: 100%;
   text-align: left;
   font-family: inherit;
+  flex-shrink: 0;  /* sidebar flex column 中不被压缩 */
 }
 .nav-item:hover { background: var(--bg-hover); color: var(--text-primary); }
 .nav-item.active {
@@ -158,7 +172,8 @@ body {
   color: var(--accent);
   font-weight: 600;
 }
-.nav-icon { font-size: 1.15rem; width: 24px; text-align: center; flex-shrink: 0; }
+.nav-icon { font-size: 1.15rem; width: 24px; height: 20px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.nav-icon svg { display: block; }
 .nav-badge {
   margin-left: auto;
   background: var(--accent-soft);
@@ -311,6 +326,7 @@ body {
   padding: 16px 24px;
   border-top: 1px solid var(--border);
   display: flex;
+  flex-wrap: wrap;   /* chips 行独占一整行，输入区在下一行，避免挤压变形 */
   gap: 12px;
   align-items: flex-end;
 }
@@ -349,6 +365,216 @@ body {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .chat-input::placeholder { color: var(--text-muted); }
+.attach-btn {
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+  color: var(--text-muted);
+  transition: all var(--transition);
+}
+.attach-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.attach-btn svg {
+  width: 20px;
+  height: 20px;
+}
+.attach-chips {
+  flex: 1 1 100%;   /* 独占一整行 */
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.attach-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 6px 10px;
+  max-width: 280px;
+  font-size: 0.75rem;
+}
+.attach-chip .chip-thumb {
+  width: 30px;
+  height: 30px;
+  object-fit: cover;
+  border-radius: 6px;
+  flex-shrink: 0;
+  background: var(--bg-primary);
+}
+.attach-chip .chip-ico {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.9rem;
+}
+.attach-chip .chip-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+.attach-chip .chip-size {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+.attach-chip .chip-x {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  padding: 0 2px;
+  flex-shrink: 0;
+  transition: color var(--transition);
+}
+.attach-chip .chip-x:hover { color: var(--red); }
+
+/* ── 模型切换器 ─────────────────────────────────────────────────────────── */
+.model-select {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  padding: 7px 10px;
+  cursor: pointer;
+  outline: none;
+  max-width: 190px;
+  transition: border-color var(--transition);
+}
+.model-select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+/* ── 气泡内模型标签 ───────────────────────────────────────────────────────── */
+.msg-model {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+  letter-spacing: 0.02em;
+}
+
+/* ── 思考过程块（推理模型 reasoning_content）────────────────────────────── */
+.thinking-block {
+  margin: 4px 0 8px;
+  border-left: 3px solid var(--accent-warm);
+  background: var(--accent-warm-soft);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.thinking-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  cursor: pointer;
+  user-select: none;
+  color: var(--text-muted);
+}
+.thinking-header:hover { color: var(--text-primary); }
+.thinking-icon { font-size: 0.85rem; }
+.thinking-label { font-weight: 600; font-size: 0.75rem; flex: 1; }
+.thinking-block.live .thinking-label::after {
+  content: "…";
+  animation: pulse 1.5s infinite;
+}
+.thinking-body { padding: 0 10px 8px 30px; }
+.thinking-text {
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 0.75rem;
+  line-height: 1.55;
+  font-family: var(--font-mono);
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+/* ── 工具调用卡片 ────────────────────────────────────────────────────────── */
+.tool-card {
+  margin: 4px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-input);
+  overflow: hidden;
+}
+.tool-card.done { opacity: 0.95; }
+.tool-card-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+  user-select: none;
+}
+.tool-card-header:hover { background: var(--bg-hover); }
+.tool-icon { font-size: 0.9rem; line-height: 1; }
+.tool-name {
+  flex: 1;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tool-chip {
+  font-size: 0.68rem;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.tool-chip.running { background: var(--accent-soft); color: var(--accent); animation: pulse 1.5s infinite; }
+.tool-chip.ok { background: rgba(76, 175, 80, 0.14); color: #2e7d32; }
+.tool-chip.fail { background: var(--amber-soft); color: var(--amber); }
+.tool-chev { color: var(--text-muted); font-size: 0.7rem; flex-shrink: 0; }
+.tool-card-body { border-top: 1px solid var(--border-light); padding: 4px 12px 10px; }
+.tool-sec-label {
+  font-size: 0.64rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  margin: 8px 0 4px;
+  font-weight: 600;
+}
+.tool-card-body pre {
+  margin: 0;
+  padding: 6px 9px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-light);
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 200px;
+  overflow-y: auto;
+}
+.tool-card-body .tool-result pre { color: var(--text-primary); }
+.tool-result { margin-top: 4px; }
+
+[data-theme="dark"] .tool-chip.ok { background: rgba(76, 175, 80, 0.18); color: #81c784; }
+[data-theme="dark"] .tool-card { background: var(--bg-primary); }
 
 .btn {
   display: inline-flex;
@@ -376,6 +602,12 @@ body {
   border: 1px solid var(--border);
 }
 .btn-ghost:hover { background: var(--bg-hover); border-color: var(--border-light); }
+.btn-danger {
+  background: var(--red);
+  color: #fff;
+}
+.btn-danger:hover { box-shadow: 0 4px 16px rgba(224, 49, 49, 0.25); }
+.btn-danger:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* ── Memory Panel ───────────────────────────────────── */
 
@@ -556,7 +788,7 @@ body {
   border-radius: var(--radius);
   font-size: 0.82rem;
   animation: slideIn 0.3s ease-out;
-  box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+  box-shadow: var(--shadow-lg);
 }
 @keyframes slideIn {
   from { opacity: 0; transform: translateX(20px); }
@@ -597,7 +829,11 @@ body {
 }
 
 @media (prefers-reduced-motion) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 </style>
 
@@ -713,10 +949,39 @@ body {
   --red-soft: rgba(224, 108, 96, 0.16);
   --blue: #6aa2e0;
   --green: #6fbf6f;
+
+  /* 深色阴影（更深，适配暗背景） */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.45);
+
+  --amber: #f5a623;
+  --amber-soft: rgba(245, 166, 35, 0.15);
 }
 
 /* msg-bubble 改为 normal 换行，配合 markdown 渲染 */
 .msg-bubble { white-space: normal; }
+
+/* 会话搜索关键词高亮 */
+.markdown-body mark {
+  background: rgba(245, 158, 11, 0.35);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+/* 消息操作按钮（复制 / 编辑重发）—— 悬浮显示 */
+.msg-actions {
+  display: flex; gap: 4px; margin-top: 8px; opacity: 0;
+  transition: opacity var(--transition);
+}
+.message:hover .msg-actions { opacity: 1; }
+.msg-action {
+  background: none; border: 1px solid var(--border); border-radius: 6px;
+  color: var(--text-muted); cursor: pointer; font-size: 0.75rem;
+  padding: 2px 6px; line-height: 1.2; transition: all var(--transition);
+}
+.msg-action:hover { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
 
 /* ── Markdown 渲染 ─────────────────────────── */
 .markdown-body { line-height: 1.7; font-size: 0.9rem; }
@@ -788,7 +1053,21 @@ body {
   font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.8px;
   color: var(--text-muted); padding: 10px 14px 4px;
 }
-.conv-list { display: flex; flex-direction: column; gap: 2px; max-height: 38vh; overflow-y: auto; }
+/* flex-shrink:0 关键——sidebar 是 flex column，会话多时若无它会被压缩到 0 高度（历史会话"消失"） */
+.conv-list { display: flex; flex-direction: column; gap: 2px; max-height: 38vh; overflow-y: auto; flex-shrink: 0; }
+.sidebar-search { padding: 4px 12px 6px; }
+.sidebar-search-input {
+  width: 100%;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 7px 10px;
+  font-size: 0.78rem;
+  color: var(--text-primary);
+  outline: none;
+  transition: border-color var(--transition);
+}
+.sidebar-search-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .conv-item {
   display: flex; align-items: center; gap: 8px;
   padding: 8px 12px; border-radius: var(--radius);
@@ -799,8 +1078,11 @@ body {
 .conv-item:hover { background: var(--bg-hover); color: var(--text-primary); }
 .conv-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .conv-item .conv-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.conv-item .conv-del { opacity: 0; color: var(--text-muted); font-size: 0.85rem; padding: 0 4px; }
-.conv-item:hover .conv-del { opacity: 1; }
+.conv-item .conv-pin { color: var(--text-muted); padding: 0 2px; cursor: pointer; flex-shrink: 0; display: flex; align-items: center; }
+.conv-item .conv-pin:hover { color: var(--amber); }
+.conv-item .conv-export, .conv-item .conv-del { opacity: 0; color: var(--text-muted); padding: 0 4px; flex-shrink: 0; display: flex; align-items: center; }
+.conv-item:hover .conv-export, .conv-item:hover .conv-del { opacity: 1; }
+.conv-item .conv-export:hover { color: var(--accent); }
 .conv-item .conv-del:hover { color: var(--red); }
 
 /* header 图标按钮 / 汉堡 */
@@ -811,6 +1093,7 @@ body {
   font-size: 1rem; transition: all var(--transition);
 }
 .icon-btn:hover { background: var(--bg-hover); color: var(--text-primary); border-color: var(--border); }
+.icon-btn svg { display: block; }
 .menu-toggle { display: none; }
 
 /* 重试按钮 */
@@ -864,6 +1147,111 @@ body {
   .card-grid { grid-template-columns: 1fr; }
   .chat-input-area { padding: 12px; }
 }
+
+/* ========================================================================
+   统一组件类 — 供所有面板复用，替代 inline style
+   ======================================================================== */
+
+/* 表单控件（输入框 / 下拉 / 文本域） */
+.form-control {
+  width: 100%;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text-primary);
+  padding: 10px 14px;
+  font-family: inherit;
+  font-size: 0.85rem;
+  outline: none;
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+.form-control:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.form-control::placeholder { color: var(--text-muted); }
+select.form-control { cursor: pointer; }
+textarea.form-control { resize: vertical; }
+
+/* 表单区（横向排列的表单控件组） */
+.form-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.form-row > .form-control { flex: 1; min-width: 140px; }
+.form-actions { display: flex; gap: 10px; margin-top: 4px; }
+
+/* 面板内卡片容器 */
+.panel-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-sm);
+  transition: all var(--transition);
+}
+.panel-card:hover { box-shadow: var(--shadow-md); border-color: var(--border-light); }
+
+/* 列表项（审计 / 守护规则 / 告警等） */
+.list-item {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 16px;
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow var(--transition);
+}
+.list-item:hover { box-shadow: var(--shadow-md); }
+
+/* 空状态 */
+.empty-state {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  padding: 20px;
+  text-align: center;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+}
+
+/* 面板工具栏（筛选/操作按钮排） */
+.filter-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.filter-bar .form-control { flex: 0 0 auto; width: auto; min-width: 120px; }
+
+/* 状态徽章 */
+.badge-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 2px 10px;
+  border-radius: 10px;
+  font-family: var(--font-sans);
+}
+.badge-success { background: rgba(92, 184, 92, 0.15); color: var(--green); }
+.badge-danger { background: var(--red-soft); color: var(--red); }
+.badge-muted { background: var(--bg-hover); color: var(--text-muted); }
+
+/* 面板内分区（带分隔线标题） */
+.section-block { margin-top: 24px; border-top: 1px solid var(--border); padding-top: 18px; }
+.section-title { font-size: 0.95rem; font-weight: 600; margin-bottom: 4px; }
+.section-subtitle { font-size: 0.8rem; color: var(--text-muted); margin-bottom: 12px; }
+
+/* 工具标签（预算面板的风险分组 / 元信息） */
+.tool-tag {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 0.72rem;
+  font-family: var(--font-mono);
+}
+
+/* 统计/元信息小字 */
+.meta-text { font-size: 0.78rem; color: var(--text-muted); }
+.mono-text { font-family: var(--font-mono); font-size: 0.75rem; }
 </style>
 
 <!-- 前端依赖库（本地 vendor，离线可用） -->
@@ -877,44 +1265,81 @@ body {
 <div class="app">
   <!-- Header -->
   <header class="header">
-    <button class="icon-btn menu-toggle" id="menuToggle" onclick="toggleSidebar()" title="菜单">☰</button>
-    <div class="header-logo"><img src="logo.png" alt="DevAI" class="logo-img" /><span>/dashboard</span></div>
+    <button class="icon-btn menu-toggle" id="menuToggle" onclick="toggleSidebar()" title="菜单">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+    </button>
+    <div class="header-logo">
+      <img src="logo.png" alt="DevAI" class="logo-img" />
+      <span class="header-tagline">淬炼于对话，渊藏于记忆</span>
+    </div>
     <div class="header-status">
       <div class="status-dot"></div>
       <span id="statusText">已连接</span>
-      <button class="icon-btn" id="themeToggle" onclick="toggleTheme()" title="切换深色/浅色模式">🌓</button>
-      <button class="icon-btn" onclick="openTokenModal()" title="Token 设置">🔑</button>
+      <button class="icon-btn" id="themeToggle" onclick="toggleTheme()" title="切换深色/浅色模式">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      </button>
+      <button class="icon-btn" onclick="openTokenModal()" title="Token 设置">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      </button>
     </div>
   </header>
 
   <!-- Sidebar -->
   <nav class="sidebar">
     <div class="sidebar-section-title">会话历史</div>
+    <div class="sidebar-search">
+      <input type="text" id="convSearch" class="sidebar-search-input" placeholder="🔍 搜索会话…"
+             oninput="searchConversations()" />
+    </div>
     <div class="conv-list" id="convList">
       <div style="font-size:0.75rem;color:var(--text-muted);padding:8px 14px;">加载中…</div>
     </div>
     <div class="sidebar-divider"></div>
     <button class="nav-item active" data-panel="chat">
-      <span class="nav-icon">▸</span> 对话
+      <span class="nav-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span> 对话
     </button>
     <button class="nav-item" data-panel="memory">
-      <span class="nav-icon">⊞</span> 记忆
+      <span class="nav-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg></span> 记忆
       <span class="nav-badge" id="memoryCount">0</span>
     </button>
     <button class="nav-item" data-panel="skills">
-      <span class="nav-icon">⚙</span> 技能
+      <span class="nav-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span> 技能
       <span class="nav-badge" id="skillsCount">7</span>
     </button>
+    <button class="nav-item" data-panel="workspace">
+      <span class="nav-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-6l-2-2H5a2 2 0 0 0-2 2z"/></svg></span> 文件
+    </button>
+    <button class="nav-item" data-panel="plugins">
+      <span class="nav-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.83z"/><circle cx="7" cy="7" r=".5"/></svg></span> 插件
+      <span class="nav-badge" id="pluginsCount">0</span>
+    </button>
     <button class="nav-item" data-panel="knowledge">
-      <span class="nav-icon">📖</span> 知识库
+      <span class="nav-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg></span> 知识库
       <span class="nav-badge" id="knowledgeCount">0</span>
     </button>
     <button class="nav-item" data-panel="cron">
-      <span class="nav-icon">◷</span> 定时任务
+      <span class="nav-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></span> 定时任务
+    </button>
+    <button class="nav-item" data-panel="hooks">
+      <span class="nav-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg></span> 钩子
+    </button>
+    <button class="nav-item" data-panel="guardian">
+      <span class="nav-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span> 守护
+      <span class="nav-badge" id="guardianAlertCount" style="background:var(--red);display:none;">0</span>
     </button>
     <div class="sidebar-divider"></div>
+    <button class="nav-item" data-panel="audit">
+      <span class="nav-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h6"/></svg></span> 审计日志
+    </button>
+    <button class="nav-item" data-panel="budget">
+      <span class="nav-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l4-4 4 3 5-6"/></svg></span> 风险预算
+    </button>
+    <div class="sidebar-divider"></div>
+    <button class="nav-item" data-panel="settings">
+      <span class="nav-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span> 设置
+    </button>
     <button class="nav-item" data-panel="stats">
-      <span class="nav-icon">≡</span> 用量统计
+      <span class="nav-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7" rx="1"/><rect x="12" y="6" width="3" height="11" rx="1"/><rect x="17" y="13" width="3" height="4" rx="1"/></svg></span> 用量统计
     </button>
     <div class="sidebar-footer">DevAI v0.1.0</div>
   </nav>
@@ -928,7 +1353,20 @@ body {
           <div class="panel-title">对话</div>
           <div class="panel-subtitle">与 DevAI 交互，获得编程帮助</div>
         </div>
-        <button class="btn btn-ghost" onclick="newChat()">新对话</button>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <select class="model-select" id="modelSelect" title="切换模型"></select>
+          <select class="model-select" id="approvalModeSelect" title="切换审批模式（影响本会话的工具确认策略）"></select>
+          <button class="btn btn-ghost" onclick="toggleConvSearch()" title="在会话内搜索消息" style="font-size:0.85rem;">🔍</button>
+          <button class="btn btn-ghost" onclick="newChat()">新对话</button>
+        </div>
+      </div>
+      <div id="convSearchBar" style="display:none;padding:10px 16px;border-bottom:1px solid var(--border);">
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input id="convMsgSearchInput" class="form-control" placeholder="在当前会话中搜索消息…" onkeydown="if(event.key==='Enter')searchInConversation()">
+          <button class="btn btn-ghost" onclick="searchInConversation()">搜索</button>
+          <button class="btn btn-ghost" onclick="hidePanel('convSearchBar')" style="font-size:0.72rem;">关闭</button>
+        </div>
+        <div id="convMsgSearchResults" style="margin-top:8px;font-size:0.8rem;"></div>
       </div>
       <div class="chat-container">
         <div class="chat-messages" id="chatMessages">
@@ -948,17 +1386,25 @@ body {
           </div>
         </div>
         <div class="chat-input-area">
+          <div id="attachChips" class="attach-chips" style="display:none;"></div>
           <div class="chat-input-wrapper">
             <span class="chat-prompt">&gt;</span>
             <textarea
               class="chat-input"
               id="chatInput"
               rows="1"
-              placeholder="输入消息…（Enter 发送 / Shift+Enter 换行）"
+              placeholder="输入消息…（/ 斜杠命令 / Enter 发送 / Shift+Enter 换行 / Ctrl+V 粘贴图片或文件）"
               onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMessage()}"
+              oninput="handleSlashInput()"
             ></textarea>
+            <div id="slashPanel" style="display:none;position:absolute;bottom:56px;left:0;right:0;background:var(--bg-panel);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-lg);max-height:260px;overflow-y:auto;z-index:50;"></div>
           </div>
+          <button class="attach-btn" id="attachBtn" onclick="openFilePicker()" title="添加附件（支持 Ctrl+V 粘贴）">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+          </button>
           <button class="btn btn-primary" id="sendBtn" onclick="sendMessage()">发送</button>
+          <button class="btn btn-danger" id="stopBtn" onclick="stopGeneration()" title="停止生成" style="display:none;">⏹ 停止</button>
+          <input type="file" id="fileInput" multiple style="display:none;">
         </div>
       </div>
     </div>
@@ -970,7 +1416,21 @@ body {
           <div class="panel-title">记忆</div>
           <div class="panel-subtitle">DevAI 记住的项目约定和用户偏好</div>
         </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-ghost" onclick="consolidateNow(this)">🔄 立即整理</button>
+          <button class="btn btn-ghost" onclick="batchCleanup()" title="批量清理冷记忆或空条目">🧹 批量清理</button>
+        </div>
       </div>
+
+      <!-- 维护状态栏 -->
+      <div id="memoryMaintenanceStatus" class="filter-bar meta-text" style="margin-bottom:12px;"></div>
+
+      <!-- 记忆统计栏 -->
+      <div id="memoryStats" class="filter-bar meta-text" style="margin-bottom:12px;"></div>
+
+      <!-- 冲突确认区 -->
+      <div id="conflictBox" class="panel-card" style="display:none;border-color:var(--amber);margin-bottom:16px;"></div>
+
       <div class="add-memory-form">
         <select id="memoryTarget">
           <option value="memory">MEMORY.md</option>
@@ -979,6 +1439,7 @@ body {
         <input id="memoryInput" placeholder="添加新记忆条目…" onkeydown="if(event.key==='Enter')addMemory()">
         <button class="btn btn-primary" onclick="addMemory()">添加</button>
       </div>
+
       <div class="card-grid" id="memoryGrid"></div>
     </div>
 
@@ -989,9 +1450,120 @@ body {
           <div class="panel-title">技能</div>
           <div class="panel-subtitle">已安装的 Agent 技能，点击查看详情</div>
         </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-ghost" onclick="showInstallSkill()">+ 安装</button>
+          <button class="btn btn-ghost" onclick="showCreateSkill()">+ 新建</button>
+        </div>
+      </div>
+      <!-- 新建技能表单 -->
+      <div id="skillCreateForm" class="panel-card" style="display:none;margin-bottom:16px;">
+        <h4 style="margin-bottom:12px;font-size:0.9rem;">新建技能</h4>
+        <input id="skillCreateName" class="form-control" style="margin-bottom:10px;" placeholder="技能名称（小写连字符，如 python-debug）">
+        <input id="skillCreateCategory" class="form-control" style="margin-bottom:10px;" placeholder="分类（如 coding / devops）">
+        <textarea id="skillCreateContent" class="form-control" style="margin-bottom:12px;" placeholder="SKILL.md 内容（含 frontmatter: name / description）" rows="6"></textarea>
+        <div class="form-actions">
+          <button class="btn btn-primary" onclick="createSkill()">创建</button>
+          <button class="btn btn-ghost" onclick="hidePanel('skillCreateForm')">取消</button>
+        </div>
+      </div>
+      <!-- 安装技能表单 -->
+      <div id="skillInstallForm" class="panel-card" style="display:none;margin-bottom:16px;">
+        <h4 style="margin-bottom:12px;font-size:0.9rem;">安装技能</h4>
+        <input id="skillInstallUrl" class="form-control" style="margin-bottom:10px;" placeholder="远程 raw URL（SKILL.md）">
+        <input id="skillInstallCategory" class="form-control" style="margin-bottom:12px;" placeholder="分类（默认 general）">
+        <div class="form-actions">
+          <button class="btn btn-primary" onclick="installSkill()">安装</button>
+          <button class="btn btn-ghost" onclick="hidePanel('skillInstallForm')">取消</button>
+        </div>
       </div>
       <div class="card-grid" id="skillsGrid"></div>
-      <div id="skillDetail" style="display:none;background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:24px;margin-top:16px;"></div>
+      <div id="skillDetail" class="panel-card" style="display:none;margin-top:16px;"></div>
+      <!-- 编辑技能表单 -->
+      <div id="skillEditForm" class="panel-card" style="display:none;margin-top:16px;">
+        <h4 style="margin-bottom:12px;font-size:0.9rem;">✎ 编辑技能 <span id="skillEditNameLabel" class="mono-text" style="color:var(--accent);"></span></h4>
+        <textarea id="skillEditContent" class="form-control" style="margin-bottom:12px;" placeholder="SKILL.md 内容（含 frontmatter）" rows="12"></textarea>
+        <div class="form-actions">
+          <button class="btn btn-primary" onclick="saveSkillEdit()">保存修改</button>
+          <button class="btn btn-ghost" onclick="hidePanel('skillEditForm')">取消</button>
+        </div>
+        <!-- 关联文件 -->
+        <div class="section-block" style="margin-top:16px;">
+          <div class="section-title" style="font-size:0.85rem;">关联文件（references/templates/scripts/assets）</div>
+          <div id="skillFileList" style="margin-top:8px;"></div>
+          <div class="form-row" style="margin-top:8px;">
+            <select id="skillFileSubdir" class="form-control" style="flex:0 0 120px;">
+              <option value="references">references</option>
+              <option value="templates">templates</option>
+              <option value="scripts">scripts</option>
+              <option value="assets">assets</option>
+            </select>
+            <input id="skillFileName" class="form-control" placeholder="文件名（如 api-design.md）">
+          </div>
+          <div style="display:flex;gap:8px;margin-top:8px;">
+            <input id="skillFileContent" class="form-control" placeholder="文件内容（选填，为空则只建占位）">
+            <button class="btn btn-ghost" onclick="addSkillFile()" style="flex-shrink:0;">添加</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bundles 区块 -->
+      <div class="section-block">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <div>
+            <div class="section-title" style="font-size:1rem;">技能组合 Bundles</div>
+            <div class="section-subtitle">把一组相关技能打包，一次启用</div>
+          </div>
+          <button class="btn btn-ghost" onclick="showCreateBundle()">+ 新建组合</button>
+        </div>
+        <!-- 新建 bundle 表单 -->
+        <div id="bundleCreateForm" class="panel-card" style="display:none;margin-bottom:16px;">
+          <h4 style="margin-bottom:12px;font-size:0.9rem;">新建技能组合</h4>
+          <input id="bundleCreateName" class="form-control" style="margin-bottom:10px;" placeholder="组合名称（如 backend-dev）">
+          <input id="bundleCreateDesc" class="form-control" style="margin-bottom:10px;" placeholder="描述（可选）">
+          <input id="bundleCreateSkills" class="form-control" style="margin-bottom:12px;" placeholder="技能名（逗号分隔，如 fastapi-dev, sql-optimize）">
+          <div class="form-actions">
+            <button class="btn btn-primary" onclick="createBundle()">创建</button>
+            <button class="btn btn-ghost" onclick="hidePanel('bundleCreateForm')">取消</button>
+          </div>
+        </div>
+        <div id="bundleList"></div>
+      </div>
+    </div>
+
+    <!-- Plugins Panel -->
+    <div class="panel" id="panel-plugins">
+      <div class="panel-header">
+        <div>
+          <div class="panel-title">插件</div>
+          <div class="panel-subtitle">技能 + Python 工具 + 钩子的一体化扩展包</div>
+        </div>
+        <button class="btn btn-ghost" onclick="showInstallPlugin()">+ 安装插件</button>
+      </div>
+      <!-- 安装表单：三个来源 tab -->
+      <div id="pluginInstallForm" class="panel-card" style="display:none;margin-bottom:16px;">
+        <h4 style="margin-bottom:12px;font-size:0.9rem;">安装插件</h4>
+        <div style="display:flex;gap:8px;margin-bottom:12px;">
+          <button class="btn btn-ghost" id="pluginTabZip" onclick="setPluginTab('zip')">上传 zip</button>
+          <button class="btn btn-ghost" id="pluginTabUrl" onclick="setPluginTab('url')">URL / Git</button>
+          <button class="btn btn-ghost" id="pluginTabPath" onclick="setPluginTab('path')">本地目录</button>
+        </div>
+        <div id="pluginFormZip" style="display:none;">
+          <input type="file" id="pluginZipFile" accept=".zip,application/zip" class="form-control" style="margin-bottom:12px;">
+        </div>
+        <div id="pluginFormUrl" style="display:none;">
+          <input id="pluginInstallUrl" class="form-control" style="margin-bottom:12px;" placeholder="zip 直链或 Git 仓库地址（https://...）">
+        </div>
+        <div id="pluginFormPath" style="display:none;">
+          <input id="pluginInstallPath" class="form-control" style="margin-bottom:12px;" placeholder="服务器本地目录路径（需 DEVAI_PLUGIN_LOCAL_PATH_ALLOWED=1）">
+        </div>
+        <div class="form-actions">
+          <button class="btn btn-primary" onclick="installPlugin()">安装</button>
+          <button class="btn btn-ghost" onclick="hidePanel('pluginInstallForm')">取消</button>
+        </div>
+        <div style="margin-top:8px;font-size:0.75rem;color:var(--amber,#f5a623);">⚠ 插件包含可执行 Python 代码与钩子，仅安装可信来源。</div>
+      </div>
+      <div class="card-grid" id="pluginsGrid"></div>
+      <div id="pluginDetail" class="panel-card" style="display:none;margin-top:16px;"></div>
     </div>
 
     <!-- Cron Panel -->
@@ -1003,18 +1575,59 @@ body {
         </div>
         <button class="btn btn-ghost" onclick="showAddCron()">+ 新建任务</button>
       </div>
+      <!-- 调度器状态 -->
+      <div id="cronSchedulerStatus" class="filter-bar meta-text" style="margin-bottom:12px;"></div>
       <div id="cronList" style="display:flex;flex-direction:column;gap:12px;"></div>
-      <div id="cronForm" style="display:none;background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:24px;margin-top:16px;">
-        <h3 style="margin-bottom:16px;">新建定时任务</h3>
-        <input id="cronName" placeholder="任务名称" style="width:100%;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);padding:10px 14px;font-family:inherit;font-size:0.85rem;margin-bottom:10px;outline:none;">
-        <input id="cronDesc" placeholder="任务描述" style="width:100%;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);padding:10px 14px;font-family:inherit;font-size:0.85rem;margin-bottom:10px;outline:none;">
-        <textarea id="cronPrompt" placeholder="任务提示词（Agent 要做什么）" rows="3" style="width:100%;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);padding:10px 14px;font-family:inherit;font-size:0.85rem;margin-bottom:10px;outline:none;resize:vertical;"></textarea>
-        <input id="cronSchedule" placeholder="调度 (如: every=1h, cron=0 9 * * *)" style="width:100%;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);padding:10px 14px;font-family:inherit;font-size:0.85rem;margin-bottom:12px;outline:none;">
-        <div style="display:flex;gap:10px;">
-          <button class="btn btn-primary" onclick="createCron()">创建</button>
-          <button class="btn btn-ghost" onclick="document.getElementById('cronForm').style.display='none'">取消</button>
+      <div id="cronForm" class="panel-card" style="display:none;margin-top:16px;">
+        <h3 id="cronFormTitle" style="margin-bottom:16px;">新建定时任务</h3>
+        <input id="cronEditId" type="hidden">
+        <input id="cronName" class="form-control" style="margin-bottom:10px;" placeholder="任务名称">
+        <input id="cronDesc" class="form-control" style="margin-bottom:10px;" placeholder="任务描述">
+        <textarea id="cronPrompt" class="form-control" style="margin-bottom:10px;" placeholder="任务提示词（Agent 要做什么）" rows="3"></textarea>
+        <input id="cronSchedule" class="form-control" style="margin-bottom:12px;" placeholder="调度 (如: every=1h, cron=0 9 * * *)">
+        <div class="form-actions">
+          <button class="btn btn-primary" id="cronFormBtn" onclick="saveCron()">创建</button>
+          <button class="btn btn-ghost" onclick="hidePanel('cronForm')">取消</button>
         </div>
       </div>
+      <!-- 任务输出查看 -->
+      <div id="cronOutputPanel" class="panel-card" style="display:none;margin-top:16px;"></div>
+    </div>
+
+    <!-- Hooks Panel -->
+    <div class="panel" id="panel-hooks">
+      <div class="panel-header">
+        <div>
+          <div class="panel-title">钩子</div>
+          <div class="panel-subtitle">事件驱动扩展：对话/工具调用时自动执行动作</div>
+        </div>
+        <button class="btn btn-ghost" onclick="showCreateHook()">+ 新建钩子</button>
+      </div>
+      <!-- 新建钩子表单 -->
+      <div id="hookCreateForm" class="panel-card" style="display:none;margin-bottom:16px;">
+        <h4 style="margin-bottom:12px;font-size:0.9rem;">新建钩子</h4>
+        <input id="hookName" class="form-control" style="margin-bottom:10px;" placeholder="钩子名称（如 对话完成通知）">
+        <select id="hookEvent" class="form-control" style="margin-bottom:10px;">
+          <option value="chat.start">chat.start（收到消息）</option>
+          <option value="chat.end">chat.end（对话完成）</option>
+          <option value="tool.call">tool.call（工具调用）</option>
+          <option value="agent.start">agent.start（Agent 会话开始）</option>
+          <option value="agent.end">agent.end（Agent 会话结束）</option>
+          <option value="cron.complete">cron.complete（定时任务完成）</option>
+          <option value="guardian.alert">guardian.alert（守护触发）</option>
+        </select>
+        <select id="hookAction" class="form-control" style="margin-bottom:10px;">
+          <option value="log">log（写入日志文件）</option>
+          <option value="webhook">webhook（POST 到 URL）</option>
+          <option value="command">command（执行命令）</option>
+        </select>
+        <input id="hookConfigUrl" class="form-control" style="margin-bottom:12px;" placeholder="webhook: URL 或 command: 命令 / log: 文件路径">
+        <div class="form-actions">
+          <button class="btn btn-primary" onclick="createHook()">创建</button>
+          <button class="btn btn-ghost" onclick="hidePanel('hookCreateForm')">取消</button>
+        </div>
+      </div>
+      <div id="hookList"></div>
     </div>
 
     <!-- Knowledge Base Panel -->
@@ -1026,35 +1639,141 @@ body {
         </div>
         <button class="btn btn-ghost" onclick="showAddKnowledge()">+ 添加文档</button>
       </div>
-      <div id="knowledgeForm" style="display:none;background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:16px;margin-bottom:16px;">
+      <div id="knowledgeForm" class="panel-card" style="display:none;margin-bottom:16px;">
         <h4 style="margin-bottom:12px;font-size:0.9rem;">添加文档到知识库</h4>
-        <div style="font-size:0.72rem;color:var(--text-muted);margin-bottom:6px;">方式一：上传本地文件</div>
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
-          <input type="file" id="knowledgeFile" accept=".md,.markdown,.txt,.py,.js,.ts,.json,.yaml,.yml,.html,.css" style="flex:1;font-size:0.8rem;color:var(--text-secondary);background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);padding:6px 10px;">
+        <div class="meta-text" style="margin-bottom:6px;">方式一：上传本地文件</div>
+        <div class="form-row" style="margin-bottom:10px;align-items:center;">
+          <input type="file" id="knowledgeFile" accept=".md,.markdown,.txt,.py,.js,.ts,.json,.yaml,.yml,.html,.css" class="form-control" style="flex:1;font-size:0.8rem;padding:6px 10px;">
           <button class="btn btn-ghost" onclick="uploadKnowledgeFile()">上传文本</button>
         </div>
-        <div style="font-size:0.72rem;color:var(--text-muted);margin-bottom:6px;">方式二：粘贴文本内容</div>
-        <textarea id="knowledgeText" placeholder="粘贴文本内容…" rows="3" style="width:100%;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);padding:10px 14px;font-family:inherit;font-size:0.85rem;margin-bottom:10px;outline:none;resize:vertical;"></textarea>
-        <div style="font-size:0.72rem;color:var(--text-muted);margin-bottom:6px;">方式三：服务器本地路径</div>
-        <input id="knowledgePath" placeholder="文件路径（如 C:\path\to\file.md）" style="width:100%;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);padding:10px 14px;font-family:inherit;font-size:0.85rem;margin-bottom:10px;outline:none;">
-        <input id="knowledgeTitle" placeholder="文档标题（可选）" style="width:100%;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);padding:10px 14px;font-family:inherit;font-size:0.85rem;margin-bottom:10px;outline:none;">
-        <div style="display:flex;gap:10px;">
+        <div class="meta-text" style="margin-bottom:6px;">方式二：粘贴文本内容</div>
+        <textarea id="knowledgeText" class="form-control" style="margin-bottom:10px;" placeholder="粘贴文本内容…" rows="3"></textarea>
+        <div class="meta-text" style="margin-bottom:6px;">方式三：服务器本地路径</div>
+        <input id="knowledgePath" class="form-control" style="margin-bottom:10px;" placeholder="文件路径（如 C:\path\to\file.md）">
+        <input id="knowledgeTitle" class="form-control" style="margin-bottom:10px;" placeholder="文档标题（可选）">
+        <div class="form-actions">
           <button class="btn btn-primary" onclick="addKnowledge()">添加</button>
-          <button class="btn btn-ghost" onclick="document.getElementById('knowledgeForm').style.display='none'">取消</button>
+          <button class="btn btn-ghost" onclick="hidePanel('knowledgeForm')">取消</button>
         </div>
       </div>
       <div class="card-grid" id="knowledgeGrid"></div>
-      <div id="knowledgeSearch" style="margin-top:16px;">
+      <div class="section-block" id="knowledgeSearch" style="margin-top:16px;border-top:none;padding-top:0;">
         <h4 style="margin-bottom:8px;font-size:0.9rem;">🔍 搜索知识库</h4>
-        <div style="display:flex;gap:8px;">
-          <input id="knowledgeQuery" placeholder="输入搜索关键词..." style="flex:1;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);padding:10px 14px;font-family:inherit;font-size:0.85rem;outline:none;">
+        <div class="form-row">
+          <input id="knowledgeQuery" class="form-control" style="flex:1;" placeholder="输入搜索关键词...">
           <button class="btn btn-primary" onclick="searchKnowledge()">搜索</button>
         </div>
         <div id="knowledgeResults" style="margin-top:16px;"></div>
       </div>
     </div>
 
+    <!-- Audit Panel -->
+    <div class="panel" id="panel-audit">
+      <div class="panel-header">
+        <div>
+          <div class="panel-title">审计日志</div>
+          <div class="panel-subtitle">agent 干了什么都留痕，可回放"它当时为什么这么做"</div>
+        </div>
+        <div class="filter-bar">
+          <select id="auditToolFilter" class="form-control" onchange="loadAudit()">
+            <option value="">全部工具</option>
+          </select>
+          <select id="auditOutcomeFilter" class="form-control" onchange="loadAudit()">
+            <option value="">全部结果</option>
+            <option value="success">成功</option>
+            <option value="denied">已拒绝</option>
+            <option value="error">出错</option>
+          </select>
+          <button class="btn btn-ghost" onclick="loadAudit()">刷新</button>
+        </div>
+      </div>
+      <div id="auditStats" class="meta-text" style="margin-bottom:12px;"></div>
+      <!-- 审批/拒绝聚合视图：被拒操作按工具统计，点击过滤 -->
+      <div id="auditDeniedAgg" style="display:none;margin-bottom:12px;"></div>
+      <div id="auditList" style="display:flex;flex-direction:column;gap:10px;"></div>
+    </div>
+
+    <!-- Guardian Panel -->
+    <div class="panel" id="panel-guardian">
+      <div class="panel-header">
+        <div>
+          <div class="panel-title">事件守护</div>
+          <div class="panel-subtitle">不是"每天检查"，而是"磁盘 <10% 时提醒、PR 有 review 时通知"</div>
+        </div>
+        <button class="btn btn-ghost" onclick="showCreateGuardian()">+ 新建规则</button>
+      </div>
+      <div id="guardianStatus" class="meta-text" style="margin-bottom:12px;"></div>
+      <!-- 新建规则表单 -->
+      <div id="guardianCreateForm" class="panel-card" style="display:none;margin-bottom:16px;">
+        <h4 style="margin-bottom:12px;font-size:0.9rem;">新建守护规则</h4>
+        <input id="guardianName" class="form-control" style="margin-bottom:10px;" placeholder="规则名（如：磁盘空间告警）">
+        <select id="guardianCheckType" class="form-control" style="margin-bottom:10px;" onchange="renderGuardianParams()"></select>
+        <div id="guardianParams"></div>
+        <div class="form-actions">
+          <button class="btn btn-primary" onclick="createGuardian()">创建</button>
+          <button class="btn btn-ghost" onclick="hidePanel('guardianCreateForm')">取消</button>
+        </div>
+      </div>
+      <div id="guardianRules"></div>
+      <div class="section-block">
+        <div class="section-title">触发历史</div>
+        <div id="guardianAlerts" style="margin-top:8px;"></div>
+      </div>
+    </div>
+
+    <!-- Budget Panel -->
+    <div class="panel" id="panel-budget">
+      <div class="panel-header">
+        <div>
+          <div class="panel-title">风险预算</div>
+          <div class="panel-subtitle">低级操作自动执行，花钱/发消息/删文件的操作要你点头——但不是每次都问</div>
+        </div>
+        <button class="btn btn-ghost" id="budgetResetBtn" onclick="resetBudget()">重置预算</button>
+      </div>
+      <div id="budgetStatus" class="panel-card" style="margin-bottom:16px;"></div>
+      <div class="section-title">工具风险分级</div>
+      <div class="section-subtitle">低风险自动执行 · 中风险消耗预算 · 高风险必须确认</div>
+      <div id="budgetTools" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;"></div>
+    </div>
+
+    <!-- Settings Panel -->
+    <div class="panel" id="panel-settings">
+      <div class="panel-header">
+        <div>
+          <div class="panel-title">设置</div>
+          <div class="panel-subtitle">集中管理 API Key / 模型 / 行为开关（写入 ~/.devai/.env）</div>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-ghost" onclick="testConnection('llm')">测试 LLM</button>
+          <button class="btn btn-ghost" onclick="testConnection('vision')">测试视觉</button>
+          <button class="btn btn-ghost" onclick="testConnection('search')">测试搜索</button>
+          <button class="btn btn-primary" onclick="saveSettings()">保存配置</button>
+        </div>
+      </div>
+      <div id="settingsTestResult" class="panel-card" style="display:none;margin-bottom:16px;"></div>
+      <div id="settingsGroups" style="display:flex;flex-direction:column;gap:20px;"></div>
+      <div class="meta-text" style="margin-top:16px;" id="settingsPath"></div>
+    </div>
+
     <!-- Stats Panel -->
+    <div class="panel" id="panel-workspace">
+      <div class="panel-header">
+        <div>
+          <div class="panel-title">工作区文件</div>
+          <div class="panel-subtitle">浏览 agent 读写的工作区文件（只读预览）</div>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button class="btn btn-ghost" onclick="wsGoRoot()" title="回到根目录">🏠</button>
+          <button class="btn btn-ghost" onclick="loadWorkspaceTree()" title="刷新">🔄</button>
+        </div>
+      </div>
+      <div style="display:flex;gap:0;height:calc(100% - 80px);">
+        <div id="wsTree" style="flex:0 0 45%;min-width:220px;overflow-y:auto;border-right:1px solid var(--border);padding:8px;font-size:0.78rem;"></div>
+        <div id="wsFile" style="flex:1;overflow-y:auto;padding:12px;font-size:0.78rem;"></div>
+      </div>
+      <div id="wsBreadcrumb" class="meta-text" style="padding:8px;font-size:0.72rem;"></div>
+    </div>
+
     <div class="panel" id="panel-stats">
       <div class="panel-header">
         <div>
@@ -1063,6 +1782,19 @@ body {
         </div>
       </div>
       <div class="stats-grid" id="statsGrid"></div>
+      <div id="statsDetail"></div>
+
+      <!-- 数据管理：备份 / 导出 / 附件 / 学习闭环 -->
+      <div class="section-block">
+        <div class="section-title" style="font-size:1rem;">数据管理</div>
+        <div class="section-subtitle">备份全部数据、导出会话、清理附件</div>
+        <div class="form-row" style="margin-top:12px;">
+          <button class="btn btn-primary" onclick="backupAll(this)">⬇ 一键备份 (zip)</button>
+          <button class="btn btn-ghost" onclick="toggleAttachments()">📎 附件管理</button>
+        </div>
+        <div id="learningStatus" class="meta-text" style="margin-top:12px;"></div>
+        <div id="attachList" style="margin-top:12px;display:none;"></div>
+      </div>
     </div>
   </main>
 </div>
@@ -1079,14 +1811,14 @@ body {
       <input id="loginTenant" value="default" placeholder="default" />
     </div>
     <div class="modal-field">
-      <label>用户 ID</label>
-      <input id="loginUser" value="dashboard-user" placeholder="dashboard-user" />
-    </div>
-    <div class="modal-field">
-      <label>主密码（可选）</label>
-      <input id="loginPassword" type="password" placeholder="留空表示无需密码" />
+      <label>密码</label>
+      <input id="loginPassword" type="password" placeholder="输入租户密码" />
     </div>
     <button class="btn btn-primary" id="loginBtn" style="width:100%" onclick="loginAndSave()">登录获取 Token</button>
+    <div class="modal-field" style="margin-top:10px;">
+      <label>注册新租户（租户 ID + 密码至少 8 位）</label>
+      <button class="btn btn-ghost" id="registerBtn" style="width:100%" onclick="registerTenant()">注册新租户</button>
+    </div>
     <div class="modal-divider">或直接粘贴 JWT token</div>
     <textarea id="tokenInput" rows="3" placeholder="粘贴 JWT token…"></textarea>
     <div class="modal-actions">
@@ -1120,18 +1852,16 @@ function setAuthToken(token) {
 
 async function loginAndSave() {
   const tenant_id = document.getElementById('loginTenant').value.trim() || 'default';
-  const user_id = document.getElementById('loginUser').value.trim() || 'dashboard-user';
   const pw = document.getElementById('loginPassword').value.trim();
   const btn = document.getElementById('loginBtn');
+  if (!pw) { toast('请输入密码', 'error'); return; }
   btn.disabled = true;
   btn.textContent = '登录中…';
   try {
-    const body = { tenant_id, user_id };
-    if (pw) body.password = pw;  // 密码为空时不传该字段，避免干扰
     const resp = await fetch(`${API_BASE}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ tenant_id, password: pw }),
     });
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({}));
@@ -1150,32 +1880,46 @@ async function loginAndSave() {
   }
 }
 
+async function registerTenant() {
+  const tenant_id = document.getElementById('loginTenant').value.trim() || 'default';
+  const pw = document.getElementById('loginPassword').value.trim();
+  const btn = document.getElementById('registerBtn');
+  if (pw.length < 8) { toast('密码至少 8 位', 'error'); return; }
+  btn.disabled = true;
+  btn.textContent = '注册中…';
+  try {
+    const resp = await fetch(`${API_BASE}/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tenant_id, password: pw }),
+    });
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${resp.status} ${resp.statusText}`);
+    }
+    const data = await resp.json();
+    setAuthToken(data.access_token);
+    toast(`租户 ${tenant_id} 注册成功`);
+    closeTokenModal();
+    refreshAfterAuth();
+  } catch (e) {
+    toast('注册失败: ' + e.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '注册新租户';
+  }
+}
+
 // 登录成功后刷新各面板数据
 function refreshAfterAuth() {
   loadConversations();
+  refreshSidebarCounts();
   if (currentPanel === 'memory') loadMemories();
-  if (currentPanel === 'skills') loadSkills();
+  if (currentPanel === 'skills') { loadSkills(); loadBundles(); }
   if (currentPanel === 'cron') loadCronJobs();
+  if (currentPanel === 'hooks') loadHooks();
   if (currentPanel === 'stats') loadStats();
   if (currentPanel === 'knowledge') loadKnowledge();
-}
-
-// 页面加载时若没有本地 token，自动尝试用默认身份登录
-async function autoLoginIfNeeded() {
-  if (getAuthToken()) return;
-  try {
-    const resp = await fetch(`${API_BASE}/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tenant_id: 'default', user_id: 'dashboard-user' }),
-    });
-    if (!resp.ok) return; // 需要主密码或服务端未就绪，交给用户手动登录
-    const data = await resp.json();
-    setAuthToken(data.access_token);
-    toast('已自动登录');
-  } catch (e) {
-    // 忽略静默失败，用户可手动打开 Token 面板登录
-  }
 }
 
 async function apiRequest(url, options = {}) {
@@ -1201,6 +1945,11 @@ async function apiRequest(url, options = {}) {
 
 // ── Navigation ────────────────────────────────────────
 
+function hidePanel(id) {
+  const el = document.getElementById(id);
+  if (el) el.style.display = 'none';
+}
+
 function switchPanel(panel) {
   document.querySelectorAll('.nav-item[data-panel]').forEach(b => b.classList.remove('active'));
   const btn = document.querySelector(`.nav-item[data-panel="${panel}"]`);
@@ -1210,10 +1959,17 @@ function switchPanel(panel) {
   const el = document.getElementById(`panel-${panel}`);
   if (el) el.classList.add('active');
   if (panel === 'memory') loadMemories();
-  if (panel === 'skills') loadSkills();
+  if (panel === 'skills') { loadSkills(); loadBundles(); }
+  if (panel === 'plugins') loadPlugins();
   if (panel === 'cron') loadCronJobs();
+  if (panel === 'hooks') loadHooks();
   if (panel === 'stats') loadStats();
+  if (panel === 'workspace') loadWorkspaceTree();
   if (panel === 'knowledge') loadKnowledge();
+  if (panel === 'audit') loadAudit();
+  if (panel === 'guardian') { loadGuardianRules(); loadGuardianAlerts(); }
+  if (panel === 'budget') { loadBudget(); }
+  if (panel === 'settings') { loadSettings(); }
   // 移动端：切换面板后收起侧边栏
   const sb = document.querySelector('.sidebar');
   if (sb) sb.classList.remove('open');
@@ -1224,6 +1980,48 @@ document.querySelectorAll('.nav-item[data-panel]').forEach(btn => {
 });
 
 // ── 会话历史 ──────────────────────────────────────────
+
+// 会话搜索（侧边栏输入框，去抖 300ms）
+let convSearchTimer = null;
+async function searchConversations() {
+  const input = document.getElementById('convSearch');
+  const q = input ? input.value.trim() : '';
+  clearTimeout(convSearchTimer);
+  if (!q) { loadConversations(); return; }
+  convSearchTimer = setTimeout(async () => {
+    const list = document.getElementById('convList');
+    if (!list) return;
+    list.innerHTML = '<div style="font-size:0.75rem;color:var(--text-muted);padding:8px 14px;">搜索中…</div>';
+    try {
+      const resp = await apiRequest(`${API_BASE}/conversations/search`, {
+        method: 'POST',
+        body: JSON.stringify({ query: q, limit: 20 }),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      const results = data.results || [];
+      if (!results.length) {
+        list.innerHTML = '<div style="font-size:0.75rem;color:var(--text-muted);padding:8px 14px;">未找到相关会话</div>';
+        return;
+      }
+      list.innerHTML = '';
+      // 搜索结果：显示会话标题 + 命中片段
+      results.forEach(c => {
+        const item = document.createElement('div');
+        item.className = 'conv-item' + (c.id === conversationId ? ' active' : '');
+        const title = document.createElement('span');
+        title.className = 'conv-title';
+        title.textContent = '🔍 ' + (c.title || '未命名会话');
+        title.title = c.title || '';
+        item.appendChild(title);
+        item.onclick = () => { openConversation(c.id); input.value = ''; loadConversations(); };
+        list.appendChild(item);
+      });
+    } catch (e) {
+      list.innerHTML = '<div style="font-size:0.75rem;color:var(--red);padding:8px 14px;">搜索失败</div>';
+    }
+  }, 300);
+}
 
 async function loadConversations() {
   const list = document.getElementById('convList');
@@ -1249,10 +2047,51 @@ function renderConversations(convs) {
     const item = document.createElement('div');
     item.className = 'conv-item' + (c.id === conversationId ? ' active' : '');
     const title = c.title || '未命名会话';
-    item.innerHTML = `<span class="conv-title">${escapePlain(title)}</span>`;
+
+    // 星标按钮
+    const pin = document.createElement('span');
+    pin.className = 'conv-pin';
+    pin.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="${c.pinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z"/></svg>`;
+    pin.title = c.pinned ? '取消置顶' : '置顶';
+    pin.onclick = async (e) => {
+      e.stopPropagation();
+      try {
+        await apiRequest(`${API_BASE}/conversations/${c.id}/pinned`, {
+          method: 'PATCH',
+          body: JSON.stringify({ pinned: !c.pinned }),
+        });
+      } catch (err) {}
+      loadConversations();
+    };
+    item.appendChild(pin);
+
+    const titleSpan = document.createElement('span');
+    titleSpan.className = 'conv-title';
+    titleSpan.textContent = title;
+    item.appendChild(titleSpan);
+
+    // 重命名按钮
+    const ren = document.createElement('span');
+    ren.className = 'conv-del';
+    ren.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>`;
+    ren.title = '重命名会话';
+    ren.onclick = (e) => { e.stopPropagation(); renameConversation(c.id, c.title || ''); };
+    item.appendChild(ren);
+
+    // 导出按钮（点击弹出格式选择）
+    const exp = document.createElement('span');
+    exp.className = 'conv-export';
+    exp.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>`;
+    exp.title = '导出（MD / JSON）';
+    exp.onclick = (e) => {
+      e.stopPropagation();
+      exportConversationMenu(c);
+    };
+    item.appendChild(exp);
+
     const del = document.createElement('span');
     del.className = 'conv-del';
-    del.textContent = '✕';
+    del.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>`;
     del.title = '删除会话';
     del.onclick = (e) => { e.stopPropagation(); deleteConversation(c.id); };
     item.appendChild(del);
@@ -1261,12 +2100,148 @@ function renderConversations(convs) {
   });
 }
 
+function exportConversationMenu(c) {
+  const fmt = confirm('导出为 Markdown 格式？\n\n确定 = Markdown (.md)\n取消 = JSON (.json)');
+  downloadConversation(c, fmt ? 'md' : 'json');
+}
+
+function downloadConversation(c, format) {
+  format = format || 'md';
+  const token = getAuthToken();
+  const auth = token ? { 'Authorization': `Bearer ${token}` } : {};
+  fetch(`${API_BASE}/export/conversation/${c.id}?format=${format}`, { headers: auth })
+    .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.blob(); })
+    .then(blob => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = (c.title || '会话') + (format === 'json' ? '.json' : '.md');
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(a.href);
+    })
+    .catch(e => toast('导出失败: ' + e.message, 'error'));
+}
+
+async function renameConversation(id, currentTitle) {
+  const newTitle = prompt('重命名会话：', currentTitle || '');
+  if (newTitle === null) return;
+  const t = newTitle.trim();
+  if (!t) { toast('标题不能为空', 'error'); return; }
+  try {
+    const resp = await apiRequest(`${API_BASE}/conversations/${id}/title`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: t }),
+    });
+    if (!resp.ok) throw new Error((await resp.json().catch(()=>{})).detail || `HTTP ${resp.status}`);
+    toast('会话已重命名');
+    loadConversations();
+  } catch (e) { toast('重命名失败: ' + e.message, 'error'); }
+}
+
+// 会话内消息搜索
+function toggleConvSearch() {
+  const bar = document.getElementById('convSearchBar');
+  if (!bar) return;
+  const show = bar.style.display === 'none';
+  bar.style.display = show ? 'block' : 'none';
+  if (show) document.getElementById('convMsgSearchInput').focus();
+}
+
+let convSearchKeyword = '';  // 当前会话搜索关键词（供高亮）
+
+async function searchInConversation() {
+  const q = document.getElementById('convMsgSearchInput').value.trim();
+  const box = document.getElementById('convMsgSearchResults');
+  convSearchKeyword = q;
+  if (!q) { box.innerHTML = ''; return; }
+  if (!conversationId) { box.innerHTML = '<span style="color:var(--text-muted)">请先打开一个会话</span>'; return; }
+  box.innerHTML = '<div class="typing-indicator"><span></span><span></span><span></span></div> 搜索中…';
+  try {
+    const resp = await apiRequest(`${API_BASE}/conversations/${conversationId}/search`, {
+      method: 'POST',
+      body: JSON.stringify({ query: q, limit: 20 }),
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    const results = data.results || [];
+    if (!results.length) { box.innerHTML = '<span style="color:var(--text-muted)">未找到匹配消息</span>'; return; }
+    box.innerHTML = `<div class="meta-text" style="margin-bottom:6px;">找到 ${results.length} 条：</div>` + results.map(m => `
+      <div class="list-item" style="font-size:0.75rem;cursor:pointer;" onclick="jumpToMessage('${m.id}')">
+        <span class="mono-text" style="color:var(--accent);">${m.role === 'user' ? '👤' : '🤖'} ${escapeHtml(m.role)}</span>
+        <div style="margin-top:2px;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(String(m.content || '').slice(0, 120))}</div>
+      </div>`).join('');
+  } catch (e) {
+    box.innerHTML = `<span style="color:var(--red)">搜索失败: ${escapeHtml(e.message)}</span>`;
+  }
+}
+
+function jumpToMessage(msgId) {
+  // 在聊天区域中定位到目标消息（滚动到最接近的 DOM 消息）
+  const all = document.querySelectorAll('#chatMessages .message');
+  // 若消息按顺序渲染，尝试找到包含该 id 的。简化：滚动到聊天底部附近的匹配
+  let found = null;
+  all.forEach((el, i) => {
+    if (el.dataset.msgId === msgId) found = el;
+  });
+  if (found) {
+    found.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    found.style.boxShadow = '0 0 0 2px var(--accent)';
+    setTimeout(() => { found.style.boxShadow = ''; }, 2000);
+    // 关键词高亮：给消息正文匹配词包 <mark>
+    if (convSearchKeyword) {
+      highlightMessageKeyword(found, convSearchKeyword);
+    }
+  } else {
+    // 未渲染的消息：打开会话并滚动到底部
+    toast('该消息未加载，已定位到会话');
+    document.getElementById('chatMessages').scrollTop = document.getElementById('chatMessages').scrollHeight;
+  }
+}
+
+// 在消息气泡内高亮搜索关键词（跨 text 节点，安全不破坏结构）
+function highlightMessageKeyword(msgEl, keyword) {
+  if (!keyword) return;
+  const kws = keyword.split(/\s+/).filter(Boolean).slice(0, 5);
+  if (!kws.length) return;
+  const walker = document.createTreeWalker(
+    msgEl.querySelector('.markdown-body'), NodeFilter.SHOW_TEXT
+  );
+  const targets = [];
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (!node.parentElement || node.parentElement.tagName === 'MARK') continue;
+    targets.push(node);
+  }
+  targets.forEach(node => {
+    const text = node.nodeValue || '';
+    if (!text) return;
+    let html = text;
+    kws.forEach(k => {
+      if (!k) return;
+      // 转义后标记，再还原 <mark>
+      const esc = k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      html = html.replace(new RegExp(`(${esc})`, 'gi'), '<mark>$1</mark>');
+    });
+    if (html !== text) {
+      const span = document.createElement('span');
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+  // 清除旧高亮：下次搜索前重置（仅本消息内的 mark 由刷新自然清理）
+}
+
 async function openConversation(id) {
+  abortActiveStream();  // 中断当前会话正在进行的生成
   try {
     const resp = await apiRequest(`${API_BASE}/conversations/${id}`);
     if (!resp.ok) throw new Error('加载失败');
     const data = await resp.json();
     conversationId = data.id;
+    applyConversationApprovalMode(data);
+    applyConversationModel(data);
     const msgs = document.getElementById('chatMessages');
     msgs.innerHTML = '';
     const messages = data.messages || [];
@@ -1274,8 +2249,8 @@ async function openConversation(id) {
       appendMessage('assistant', '（空会话）');
     } else {
       messages.forEach(m => {
-        if (m.role === 'user') appendMessage('user', m.content);
-        else if (m.role === 'assistant') appendMessage('assistant', m.content);
+        if (m.role === 'user') appendMessage('user', m.content, m.id);
+        else if (m.role === 'assistant') appendMessage('assistant', m.content, m.id);
       });
     }
     loadConversations();
@@ -1409,25 +2384,264 @@ function enhanceCodeBlocks(container) {
 
 // ── Chat ──────────────────────────────────────────────
 
+// ── 附件（粘贴/选择文件）──────────────────────────────────────────────
+
+let pendingAttachments = [];
+
+function openFilePicker() {
+  document.getElementById('fileInput').click();
+}
+
+// 选择文件
+document.getElementById('fileInput').addEventListener('change', (e) => {
+  addFiles(e.target.files);
+  e.target.value = '';
+});
+
+// 粘贴图片/文件（Ctrl+V）
+// 注意：clipboardData.items 和 clipboardData.files 是同一批文件，
+// 只用一个来源，避免重复上传。
+document.getElementById('chatInput').addEventListener('paste', (e) => {
+  let files = [];
+  if (e.clipboardData && e.clipboardData.items) {
+    files = Array.from(e.clipboardData.items)
+      .filter(item => item.kind === 'file')
+      .map(item => item.getAsFile())
+      .filter(Boolean);
+  }
+  // 个别浏览器 items 不提供文件时，退回 clipboardData.files
+  if (!files.length && e.clipboardData && e.clipboardData.files && e.clipboardData.files.length) {
+    files = Array.from(e.clipboardData.files);
+  }
+  if (files.length) {
+    e.preventDefault();
+    const added = addFiles(files);
+    if (added > 0) toast(`已添加 ${added} 个附件`);
+  }
+});
+
+function addFiles(fileList) {
+  const room = 5 - pendingAttachments.length;
+  if (room <= 0) { toast('每条消息最多 5 个附件', 'error'); return 0; }
+  let added = 0;
+  for (const f of Array.from(fileList).slice(0, room)) {
+    if (f.size > 20 * 1024 * 1024) { toast(`${f.name} 超过 20MB，已跳过`, 'error'); continue; }
+    pendingAttachments.push(f);
+    added++;
+  }
+  renderAttachChips();
+  return added;
+}
+
+function removeAttachment(idx) {
+  pendingAttachments.splice(idx, 1);
+  renderAttachChips();
+}
+
+function renderAttachChips() {
+  const row = document.getElementById('attachChips');
+  row.innerHTML = '';
+  if (!pendingAttachments.length) { row.style.display = 'none'; return; }
+  row.style.display = 'flex';
+  pendingAttachments.forEach((f, idx) => {
+    const chip = document.createElement('div');
+    chip.className = 'attach-chip';
+    let media;
+    if (f.type && f.type.startsWith('image/')) {
+      const url = URL.createObjectURL(f);
+      media = `<img class="chip-thumb" src="${url}" alt="">`;
+    } else {
+      // 非图片：显示文件类型图标
+      const ext = (f.name.split('.').pop() || '📄').toLowerCase().slice(0, 3);
+      media = `<span class="chip-ico">${escapeHtml(ext)}</span>`;
+    }
+    chip.innerHTML = `${media}<span class="chip-name">${escapeHtml(f.name)}</span><span class="chip-size">${fmtSize(f.size)}</span><span class="chip-x" title="移除" onclick="removeAttachment(${idx})">✕</span>`;
+    row.appendChild(chip);
+  });
+}
+
+function fmtSize(n) {
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  return (n / 1024 / 1024).toFixed(1) + ' MB';
+}
+
+function uploadAttachment(file) {
+  const token = getAuthToken();
+  const fd = new FormData();
+  fd.append('file', file, file.name);
+  return fetch(`${API_BASE}/chat/upload`, {
+    method: 'POST',
+    headers: token ? { 'Authorization': `Bearer ${token}` } : {},
+    body: fd,
+  }).then(async (resp) => {
+    if (resp.status === 401) {
+      localStorage.removeItem('devai_jwt_token');
+      openTokenModal();
+      throw new Error('登录已过期，请重新登录');
+    }
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({}));
+      throw new Error(err.detail || `上传失败 (HTTP ${resp.status})`);
+    }
+    return resp.json();
+  });
+}
+
+// 上传所有待发送附件，返回 [{file_id, filename, size}]
+async function uploadPendingAttachments() {
+  const metas = [];
+  for (const f of pendingAttachments) {
+    try {
+      const m = await uploadAttachment(f);
+      metas.push(m);
+    } catch (e) {
+      toast(`上传 ${f.name} 失败: ${e.message}`, 'error');
+      throw e; // 保留 chips，用户可重试
+    }
+  }
+  return metas;
+}
+
 async function sendMessage() {
   const input = document.getElementById('chatInput');
   const msg = input.value.trim();
-  if (!msg) return;
+  if (!msg && !pendingAttachments.length) return;
+
+  // 先上传附件（失败则保留 chips 供重试）
+  let attachments = [];
+  if (pendingAttachments.length) {
+    try {
+      attachments = await uploadPendingAttachments();
+    } catch (e) {
+      return;
+    }
+  }
+
   input.value = '';
   input.style.height = 'auto';
-  await sendMessageWith(msg);
+  pendingAttachments = [];
+  renderAttachChips();
+  await sendMessageWith(msg, false, attachments);
 }
 
 let sendBusy = false;
 
-async function sendMessageWith(msg, fromRetry = false) {
+// ── 流管理：切换会话/新建对话时中断正在进行的生成 ──────────────────────────
+// 避免流在后台继续运行：sendBusy 卡死、回复写到已脱离文档的气泡里看不见。
+let activeStream = null; // { controller: AbortController, aborted: boolean }
+let pendingApprovalResolve = null; // 待处理的审批弹窗 resolve，供中断时拒绝
+
+function abortActiveStream() {
+  if (!activeStream) return;
+  activeStream.aborted = true;
+  try { activeStream.controller.abort(); } catch (e) {}
+  activeStream = null;
+  // 若正卡在审批弹窗等待用户点击，中断它（视为拒绝），否则流永远挂起
+  if (pendingApprovalResolve) {
+    const r = pendingApprovalResolve;
+    pendingApprovalResolve = null;
+    r(false);
+  }
+  const ov = document.getElementById('approvalOverlay');
+  if (ov) ov.remove();
+}
+
+// 停止当前正在生成的回复
+function stopGeneration() {
+  const stream = activeStream;
+  if (!stream) return;
+  stream.aborted = true;
+  try { stream.controller.abort(); } catch (e) {}
+  activeStream = null;
+  const stopBtn = document.getElementById('stopBtn');
+  if (stopBtn) stopBtn.style.display = 'none';
+  toast('已停止生成');
+}
+
+// 工具审批弹窗 — 返回 Promise<{approved, takeover_minutes}>
+// 屏幕操作类工具允许时，可顺带开启接管模式（期间不再逐一询问）
+function requestToolApproval(tool, input, approvalId) {
+  return new Promise((resolve) => {
+    pendingApprovalResolve = resolve;
+    // 复用一个审批弹窗容器（避免叠加）
+    let overlay = document.getElementById('approvalOverlay');
+    if (overlay) overlay.remove();
+
+    overlay = document.createElement('div');
+    overlay.id = 'approvalOverlay';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:200;display:flex;align-items:center;justify-content:center;padding:20px;';
+    const inputPreview = input && input.command ? input.command : (JSON.stringify(input || {}));
+    // 屏幕操作类工具 → 显示"接管"选项（允许一次后连续操作）
+    const isScreenTool = /^screen_|^open_webpage$/.test(tool || '');
+
+    overlay.innerHTML = `
+      <div style="background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:24px;max-width:460px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,0.3);">
+        <div style="font-size:1.05rem;font-weight:600;margin-bottom:8px;">⚠️ 需要确认危险操作</div>
+        <div style="font-size:0.8rem;color:var(--text-muted);margin-bottom:12px;">AI 请求执行以下操作，是否允许？</div>
+        <div style="background:var(--bg-primary);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;font-family:var(--font-mono);font-size:0.8rem;color:var(--text-secondary);white-space:pre-wrap;word-break:break-all;margin-bottom:12px;max-height:160px;overflow:auto;">${escapeHtml(tool + ' ' + inputPreview)}</div>
+        ${isScreenTool ? `
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:0.8rem;">
+          <label for="takeoverSelect" style="color:var(--text-muted);flex-shrink:0;">接管模式（期间不再逐一询问）</label>
+          <select id="takeoverSelect" class="form-control" style="flex:1;">
+            <option value="0">关闭</option>
+            <option value="5" selected>5 分钟</option>
+            <option value="10">10 分钟</option>
+            <option value="15">15 分钟</option>
+            <option value="30">30 分钟</option>
+          </select>
+        </div>` : ''}
+        <div style="display:flex;gap:10px;justify-content:flex-end;">
+          <button class="btn btn-ghost" id="approvalDeny" style="color:var(--red);">拒绝</button>
+          <button class="btn btn-primary" id="approvalAllow">允许执行</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+
+    const close = (approved) => {
+      const takeoverMinutes = approved && isScreenTool
+        ? parseInt(overlay.querySelector('#takeoverSelect')?.value || '0', 10)
+        : 0;
+      overlay.remove();
+      pendingApprovalResolve = null;
+      document.removeEventListener('keydown', onKey);
+      resolve({ approved, takeover_minutes: takeoverMinutes });
+    };
+    const onKey = (ev) => {
+      if (ev.key === 'Enter') { ev.preventDefault(); overlay.querySelector('#approvalAllow').click(); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); overlay.querySelector('#approvalDeny').click(); }
+    };
+    document.addEventListener('keydown', onKey);
+    overlay.querySelector('#approvalAllow').onclick = () => close(true);
+    overlay.querySelector('#approvalDeny').onclick = () => close(false);
+    overlay.querySelector('#approvalAllow').focus();
+  });
+}
+
+async function sendMessageWith(msg, fromRetry = false, attachments = []) {
   if (sendBusy) return;
   sendBusy = true;
+  // 中断上一轮未完成的流（切换会话/重试前的残留）
+  abortActiveStream();
+  const controller = new AbortController();
+  const stream = { controller, aborted: false };
+  activeStream = stream;
   const btn = document.getElementById('sendBtn');
   btn.disabled = true;
+  const stopBtn = document.getElementById('stopBtn');
+  if (stopBtn) stopBtn.style.display = '';
 
   // 重试时用户消息气泡还在页面上，避免重复插入
-  if (!fromRetry) appendMessage('user', msg);
+  if (!fromRetry) {
+    let displayText = msg;
+    if (attachments.length) {
+      // 气泡顶部展示附件缩略信息（文件名已由后端净化）
+      const files = attachments.map(a => `📎 ${a.filename || '文件'}`).join(' ');
+      displayText = files + (msg ? '\n\n' + msg : msg);
+    }
+    appendMessage('user', displayText);
+  }
   const assistantDiv = appendMessage('assistant', ' ');
   const bubble = assistantDiv.querySelector('.msg-bubble');
   const body = assistantDiv.querySelector('.markdown-body');
@@ -1441,20 +2655,33 @@ async function sendMessageWith(msg, fromRetry = false) {
 
   let fullText = '';
   let ragRefs = [];
+  let silentDone = false;
+  // 本轮流的可视化状态：工具卡片 / 思考过程 / 实际模型
+  const toolCards = new Map();
+  let thinkingEl = null;
+  let modelLabelEl = null;
+  let usedModel = '';
+  let toolSeq = 0;
 
   try {
     const resp = await apiRequest(`${API_BASE}/chat/`, {
       method: 'POST',
+      signal: controller.signal,
       body: JSON.stringify({
         message: msg,
         conversation_id: conversationId,
+        model: currentModel(),
         stream: true,
+        attachments: attachments.map(a => ({ file_id: a.file_id, filename: a.filename })),
       }),
     });
     if (!resp.ok) {
       const errBody = await resp.json().catch(() => ({}));
       throw new Error(errBody.detail || `HTTP ${resp.status}`);
     }
+    // 新会话的 ID 在响应头里（流可能被中断而收不到 done 事件，先记下）
+    const convHeader = resp.headers.get('X-Conversation-Id');
+    if (convHeader) conversationId = convHeader;
 
     // 解析 SSE 流
     const reader = resp.body.getReader();
@@ -1472,31 +2699,98 @@ async function sendMessageWith(msg, fromRetry = false) {
         if (!dataLine) continue;
         let evt;
         try { evt = JSON.parse(dataLine.slice(5).trim()); } catch (e) { continue; }
-        if (evt.type === 'text') {
-          fullText += evt.content || '';
-          body.textContent = fullText;
+        if (evt.type === 'reasoning') {
+          // 推理模型思考过程（deepseek-reasoner 等）— 实时流进可折叠块
+          if (!thinkingEl) {
+            thinkingEl = document.createElement('div');
+            thinkingEl.className = 'thinking-block live';
+            thinkingEl.innerHTML = `
+              <div class="thinking-header">
+                <span class="thinking-icon">💭</span>
+                <span class="thinking-label">思考中</span>
+                <span class="tool-chev">▾</span>
+              </div>
+              <div class="thinking-body"><div class="thinking-text"></div></div>`;
+            thinkingEl.querySelector('.thinking-header').onclick = () => toggleThinking();
+            bubble.insertBefore(thinkingEl, body);
+          } else {
+            thinkingEl.classList.add('live');
+          }
+          thinkingEl.querySelector('.thinking-text').textContent += evt.content || '';
           scroll();
+        } else if (evt.type === 'text') {
+          fullText += evt.content || '';
+          // 正文开始：收起思考块，让回答占主导
+          if (thinkingEl) collapseThinking();
+          // 气泡已脱离文档（用户切到别的会话）时不渲染，只累积文本
+          if (assistantDiv.isConnected) { body.textContent = fullText; scroll(); }
+        } else if (evt.type === 'model') {
+          // 实际使用的模型（可能被后端默认值覆盖）
+          usedModel = evt.name || usedModel;
+          if (!modelLabelEl && assistantDiv.isConnected) {
+            modelLabelEl = document.createElement('div');
+            modelLabelEl.className = 'msg-model';
+            bubble.insertBefore(modelLabelEl, body);
+          }
+          if (modelLabelEl) modelLabelEl.textContent = `⚙ ${usedModel}`;
         } else if (evt.type === 'tool_call') {
-          // 工具调用中 — 在气泡顶部显示状态
-          const status = document.createElement('div');
-          status.className = 'tool-status';
-          status.textContent = `🔧 正在调用 ${evt.name || '工具'}…`;
-          status.style.cssText = 'font-size:0.75rem;color:var(--accent);padding:6px 0;animation:pulse 1.5s infinite;';
-          bubble.insertBefore(status, body);
+          // 工具调用卡片：图标 + 名称 + 状态徽章，点击折叠参数
+          const card = document.createElement('div');
+          card.className = 'tool-card';
+          card.dataset.callId = String(evt.call_id !== undefined ? evt.call_id : toolSeq++);
+          card.innerHTML = `
+            <div class="tool-card-header">
+              <span class="tool-icon">${toolIcon(evt.name)}</span>
+              <span class="tool-name">${escapeHtml(evt.name || '工具')}</span>
+              <span class="tool-chip running">运行中</span>
+              <span class="tool-chev">▾</span>
+            </div>
+            <div class="tool-card-body" style="display:none">
+              <div class="tool-params"><div class="tool-sec-label">参数</div><pre></pre></div>
+              <div class="tool-result" style="display:none"><div class="tool-sec-label">结果</div><pre></pre></div>
+            </div>`;
+          card.querySelector('.tool-card-header').onclick = () => toggleToolCard(card);
+          card.querySelector('.tool-params pre').textContent = prettyArgs(evt.input);
+          bubble.insertBefore(card, body);
+          toolCards.set(card.dataset.callId, card);
+          scroll();
+        } else if (evt.type === 'approval_required') {
+          // 危险工具审批 — 弹窗等待用户确认，确认后 POST 回后端（带 token + 接管选项）
+          const decision = await requestToolApproval(evt.tool, evt.input, evt.approval_id);
+          await apiRequest(`${API_BASE}/chat/approval`, {
+            method: 'POST',
+            body: JSON.stringify({
+              approval_id: evt.approval_id,
+              approved: decision.approved,
+              takeover_minutes: decision.takeover_minutes || undefined,
+              conversation_id: evt.conversation_id || conversationId || undefined,
+            }),
+          });
+          if (decision.takeover_minutes > 0) {
+            toast(`已进入接管模式（${decision.takeover_minutes} 分钟），屏幕操作不再逐一确认`, 'success');
+          }
         } else if (evt.type === 'tool_result') {
-          // 移除状态指示器
-          const statuses = bubble.querySelectorAll('.tool-status');
-          statuses.forEach(s => s.remove());
-          // 显示工具结果摘要
-          const badge = document.createElement('div');
-          badge.className = 'tool-badge';
-          badge.textContent = `✅ ${evt.name || '工具'} 完成`;
-          badge.style.cssText = 'font-size:0.7rem;color:var(--text-muted);padding:2px 0 4px;';
-          bubble.insertBefore(badge, body);
+          // 更新对应工具卡片：状态徽章 + 结果摘要，并展开结果区
+          const card = toolCards.get(String(evt.call_id));
+          if (card) {
+            const chip = card.querySelector('.tool-chip');
+            chip.classList.remove('running');
+            chip.classList.add(evt.ok === false ? 'fail' : 'ok');
+            chip.textContent = evt.ok === false ? '已拒绝' : '完成';
+            card.classList.add('done');
+            card.querySelector('.tool-result pre').textContent = evt.summary || '完成';
+            card.querySelector('.tool-result').style.display = 'block';
+            card.querySelector('.tool-card-body').style.display = 'block';
+            card.querySelector('.tool-chev').textContent = '▾';
+          }
+          scroll();
         } else if (evt.type === 'rag_ref') {
           ragRefs = evt.documents || [];
         } else if (evt.type === 'done') {
           if (evt.conversation_id) conversationId = evt.conversation_id;
+          if (evt.model) usedModel = evt.model;
+          // Intentional Silence：回复是 [SILENT]/NO_REPLY 等 token 时抑制显示
+          if (evt.silent) silentDone = true;
         } else if (evt.type === 'error') {
           throw new Error(evt.message || '生成出错');
         }
@@ -1504,77 +2798,161 @@ async function sendMessageWith(msg, fromRetry = false) {
     }
 
     caret.remove();
+    if (silentDone) {
+      // 静默回复：移除气泡，不显示任何内容
+      assistantDiv.remove();
+      loadConversations();
+      return;
+    }
     if (!fullText.trim()) throw new Error('空响应');
 
-    // RAG 来源引用
+    // 流结束：收起思考块（点击可再展开查看完整推理过程）
+    if (thinkingEl) collapseThinking();
+
+    // RAG 来源引用（可点击跳转知识库面板查看）
     if (ragRefs.length) {
       const ref = document.createElement('div');
       ref.className = 'rag-ref';
-      ref.textContent = '📚 参考知识库：' + ragRefs.join('、');
+      ref.textContent = '📚 参考知识库：';
+      const links = ragRefs.map((doc, i) => {
+        const a = document.createElement('a');
+        a.textContent = doc;
+        a.href = '#';
+        a.title = '在知识库中查看';
+        a.style.color = 'var(--accent)';
+        a.style.textDecoration = 'underline';
+        a.onclick = (e) => { e.preventDefault(); switchPanel('knowledge'); };
+        return a;
+      });
+      links.forEach((a, i) => {
+        ref.appendChild(a);
+        if (i < links.length - 1) ref.appendChild(document.createTextNode('、'));
+      });
       bubble.insertBefore(ref, body);
     }
 
-    // 打字机效果
-    await new Promise((resolve) => {
-      let i = 0;
-      const step = 4;
-      const tick = () => {
-        i = Math.min(i + step, fullText.length);
-        body.textContent = fullText.slice(0, i);
-        scroll();
-        if (i < fullText.length) requestAnimationFrame(tick);
-        else resolve();
-      };
-      tick();
-    });
+    // 打字机效果（气泡脱离文档时跳过动画，直接收尾）
+    if (assistantDiv.isConnected) {
+      await new Promise((resolve) => {
+        let i = 0;
+        const step = 4;
+        const tick = () => {
+          i = Math.min(i + step, fullText.length);
+          body.textContent = fullText.slice(0, i);
+          scroll();
+          if (i < fullText.length) requestAnimationFrame(tick);
+          else resolve();
+        };
+        tick();
+      });
+    }
 
     // 最终 markdown 渲染 + 代码高亮
-    body.innerHTML = renderMarkdown(fullText);
-    enhanceCodeBlocks(assistantDiv);
-    scroll();
+    if (assistantDiv.isConnected) {
+      body.innerHTML = renderMarkdown(fullText);
+      enhanceCodeBlocks(assistantDiv);
+      scroll();
+    }
     loadConversations();
 
   } catch (e) {
-    caret.remove();
-    body.textContent = '';
-    const errDiv = document.createElement('div');
-    errDiv.style.color = 'var(--red)';
-    errDiv.textContent = '❌ 发送失败：' + e.message;
-    body.appendChild(errDiv);
-    const retryBtn = document.createElement('button');
-    retryBtn.className = 'btn btn-ghost retry-btn';
-    retryBtn.textContent = '↻ 重试';
-    retryBtn.onclick = () => { assistantDiv.remove(); sendMessageWith(msg, true); };
-    body.appendChild(retryBtn);
-    toast('发送失败: ' + e.message, 'error');
+    if (stream && stream.aborted) {
+      // 主动中断（用户切换会话/新建对话）：静默结束，不打扰当前界面
+    } else {
+      caret.remove();
+      body.textContent = '';
+      const errDiv = document.createElement('div');
+      errDiv.style.color = 'var(--red)';
+      errDiv.textContent = '❌ 发送失败：' + e.message;
+      body.appendChild(errDiv);
+      const retryBtn = document.createElement('button');
+      retryBtn.className = 'btn btn-ghost retry-btn';
+      retryBtn.textContent = '↻ 重试';
+      retryBtn.onclick = () => { assistantDiv.remove(); sendMessageWith(msg, true, attachments); };
+      body.appendChild(retryBtn);
+      toast('发送失败: ' + e.message, 'error');
+    }
   } finally {
+    if (activeStream === stream) activeStream = null;
     sendBusy = false;
     btn.disabled = false;
+    const stopBtn = document.getElementById('stopBtn');
+    if (stopBtn) stopBtn.style.display = 'none';
     document.getElementById('chatInput').focus();
   }
 }
 
-function appendMessage(role, content) {
+function appendMessage(role, content, msgId) {
   const msgs = document.getElementById('chatMessages');
   const div = document.createElement('div');
   div.className = `message ${role}`;
+  if (msgId) div.dataset.msgId = msgId;
   const bodyHtml = role === 'user'
     ? escapePlain(content).replace(/\n/g, '<br>')
     : renderMarkdown(content);
+  // 消息操作按钮：复制（通用）+ 用户消息可编辑重发
+  const escContent = escapeHtml(content || '');
+  const copyBtn = `<button class="msg-action" onclick="copyMessage(this)" title="复制">📋</button>`;
+  const editBtn = role === 'user'
+    ? `<button class="msg-action" onclick="editUserMessage(this)" title="编辑并重发">✏️</button>` : '';
   div.innerHTML = `
     <div class="msg-avatar">${role === 'user' ? 'U' : 'D'}</div>
-    <div class="msg-bubble"><div class="markdown-body">${bodyHtml}</div></div>`;
+    <div class="msg-bubble">
+      <div class="markdown-body">${bodyHtml}</div>
+      <div class="msg-actions">${copyBtn}${editBtn}</div>
+    </div>`;
   msgs.appendChild(div);
   if (role === 'assistant') enhanceCodeBlocks(div);
   msgs.scrollTop = msgs.scrollHeight;
   return div;
 }
 
+// ── 消息操作：复制 / 编辑重发 ──────────────────────────────────────────────
+
+function copyMessage(btn) {
+  const bubble = btn.closest('.msg-bubble');
+  const body = bubble ? bubble.querySelector('.markdown-body') : null;
+  const text = body ? (body.innerText || '') : '';
+  if (!text) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => toast('已复制')).catch(() => fallbackCopy(text));
+  } else {
+    fallbackCopy(text);
+  }
+}
+
+function fallbackCopy(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); toast('已复制'); } catch(e) { toast('复制失败', 'error'); }
+  document.body.removeChild(ta);
+}
+
+function editUserMessage(btn) {
+  const bubble = btn.closest('.msg-bubble');
+  const body = bubble ? bubble.querySelector('.markdown-body') : null;
+  const text = body ? (body.innerText || '') : '';
+  // 从纯文本还原（去掉附件缩略信息行）
+  const clean = text.replace(/^📎 [^\n]*\n?\n?/, '');
+  const input = document.getElementById('chatInput');
+  if (input) {
+    input.value = clean;
+    input.focus();
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 160) + 'px';
+    toast('已填入输入框，可编辑后重新发送');
+  }
+}
+
 function newChat() {
+  abortActiveStream();  // 中断正在进行的生成
   conversationId = null;
   document.getElementById('chatMessages').innerHTML = '';
   appendMessage('assistant', '新对话已开始。有什么我可以帮你的？');
   toast('新对话已创建');
+  const modeSel = document.getElementById('approvalModeSelect');
+  if (modeSel) modeSel.value = 'standard';  // 新会话回到标准模式
   loadConversations();
   document.querySelectorAll('.conv-item').forEach(i => i.classList.remove('active'));
 }
@@ -1585,52 +2963,379 @@ function escapeHtml(text) {
   return div.innerHTML;
 }
 
+// ── 模型切换器 ──────────────────────────────────────────────────────────────
+// 模型列表从设置 DEVAI_MODELS 动态加载（逗号分隔）；未配置时回退默认两个。
+const MODEL_OPTIONS = [
+  { id: 'deepseek-chat', label: 'deepseek-chat' },
+  { id: 'deepseek-reasoner', label: 'deepseek-reasoner (R1)' },
+];
+
+async function initModelSelect() {
+  const sel = document.getElementById('modelSelect');
+  if (!sel) return;
+  let models = MODEL_OPTIONS;
+  // 尝试从设置加载 DEVAI_MODELS（逗号分隔模型名）
+  try {
+    const token = getAuthToken();
+    const auth = token ? { 'Authorization': `Bearer ${token}` } : {};
+    const resp = await fetch(`${API_BASE}/settings/`, { headers: auth });
+    if (resp.ok) {
+      const data = await resp.json();
+      const raw = (data.settings || []).find(s => s.key === 'DEVAI_MODELS');
+      if (raw && raw.value) {
+        const names = raw.value.split(',').map(s => s.trim()).filter(Boolean);
+        if (names.length) {
+          models = names.map(n => ({ id: n, label: n }));
+        }
+      }
+    }
+  } catch (e) { /* 回退默认 */ }
+  sel.innerHTML = models.map(o => `<option value="${o.id}">${o.label}</option>`).join('');
+  const saved = localStorage.getItem('devai_model') || 'deepseek-chat';
+  if (models.some(m => m.id === saved)) sel.value = saved;
+  sel.onchange = () => { localStorage.setItem('devai_model', sel.value); };
+}
+
+function currentModel() {
+  const sel = document.getElementById('modelSelect');
+  return sel ? sel.value : 'deepseek-chat';
+}
+
+// 打开会话时：模型切换器切到该会话的记忆模型（后端返回 metadata.model）
+function applyConversationModel(data) {
+  const sel = document.getElementById('modelSelect');
+  if (!sel) return;
+  const m = (data && data.model) || (data && data.approval_mode ? data.model : '');
+  // 会话详情接口返回的 model 字段 = 会话创建时或记忆的模型
+  if (m) {
+    const ok = [...sel.options].some(o => o.value === m);
+    if (ok) sel.value = m;
+    else {
+      // 会话用的模型不在当前列表 → 动态补一个
+      const opt = document.createElement('option');
+      opt.value = m; opt.textContent = m; sel.appendChild(opt);
+      sel.value = m;
+    }
+  }
+}
+
+// ── 审批模式切换器 ────────────────────────────────────────────────────────────
+// 4 档：auto（放行全自动）/ standard（标准）/ strict（严格全确认）/ readonly（只读）。
+// 会话级覆盖：PATCH /conversations/{id}/approval-mode，只影响当前会话。
+// 未显式设置时显示"标准"（后端兜底），新会话也沿用标准。
+const APPROVAL_MODE_OPTIONS = [
+  { id: 'auto',     label: '⚡ 放行',      title: '所有工具自动执行，不弹审批（含 bash/写文件）' },
+  { id: 'standard', label: '🛡 标准',      title: '只读自动，危险操作弹审批' },
+  { id: 'strict',   label: '🔒 严格',      title: '所有工具（含只读）都要弹审批' },
+  { id: 'readonly', label: '📖 只读',      title: '只允许查询/只读，修改类自动拒绝' },
+];
+
+function initApprovalModeSelect() {
+  const sel = document.getElementById('approvalModeSelect');
+  if (!sel) return;
+  sel.innerHTML = APPROVAL_MODE_OPTIONS.map(o => `<option value="${o.id}" title="${o.title}">${o.label}</option>`).join('');
+  sel.value = 'standard';
+  sel.onchange = () => setConversationApprovalMode(sel.value);
+}
+
+// 打开会话时加载该会话的审批模式（后端返回 metadata.approval_mode）
+function applyConversationApprovalMode(data) {
+  const sel = document.getElementById('approvalModeSelect');
+  if (!sel) return;
+  const mode = data && data.approval_mode;
+  sel.value = APPROVAL_MODE_OPTIONS.some(o => o.id === mode) ? mode : 'standard';
+}
+
+async function setConversationApprovalMode(mode) {
+  if (!conversationId) {
+    toast('请先选择或创建一个会话，再切换审批模式', 'error');
+    // 没有会话时回退显示标准（不实际保存）
+    const sel = document.getElementById('approvalModeSelect');
+    if (sel) sel.value = 'standard';
+    return;
+  }
+  try {
+    const resp = await apiRequest(`${API_BASE}/conversations/${conversationId}/approval-mode`, {
+      method: 'PATCH',
+      body: JSON.stringify({ mode }),
+    });
+    if (!resp.ok) throw new Error('保存失败');
+    const label = APPROVAL_MODE_OPTIONS.find(o => o.id === mode)?.label || mode;
+    toast(`已切换到「${label}」审批模式（仅当前会话）`);
+  } catch (e) {
+    toast('切换审批模式失败: ' + e.message, 'error');
+    // 恢复原值
+    const sel = document.getElementById('approvalModeSelect');
+    if (sel) sel.value = 'standard';
+  }
+}
+
+// ── 工具调用卡片 & 思考过程块 辅助函数 ──────────────────────────────────────
+
+function toolIcon(name) {
+  const n = (name || '').toLowerCase();
+  if (n.includes('bash') || n.includes('terminal') || n.includes('exec')) return '🖥';
+  if (n.includes('write') || n.includes('edit') || n.includes('file')) return '📝';
+  if (n.includes('search') || n.includes('web') || n.includes('fetch')) return '🌐';
+  if (n.includes('memory')) return '🧠';
+  if (n.includes('browser') || n.includes('screen')) return '🖼';
+  if (n.includes('cron')) return '⏰';
+  if (n.includes('send_message')) return '📨';
+  if (n.includes('weather')) return '🌤';
+  if (n.includes('clipboard')) return '📋';
+  if (n.includes('translate')) return '🌏';
+  return '🔧';
+}
+
+function prettyArgs(input) {
+  if (!input) return '{}';
+  try {
+    if (typeof input === 'string') input = JSON.parse(input);
+    return JSON.stringify(input, null, 2).slice(0, 2000);
+  } catch (e) { return String(input); }
+}
+
+function toggleToolCard(card) {
+  const bodyEl = card.querySelector('.tool-card-body');
+  const chev = card.querySelector('.tool-chev');
+  const open = bodyEl.style.display !== 'none';
+  bodyEl.style.display = open ? 'none' : 'block';
+  chev.textContent = open ? '▸' : '▾';
+}
+
+function collapseThinking() {
+  if (!thinkingEl) return;
+  thinkingEl.classList.remove('live');
+  const label = thinkingEl.querySelector('.thinking-label');
+  if (label) label.textContent = '思考过程';
+  const bodyEl = thinkingEl.querySelector('.thinking-body');
+  if (bodyEl) bodyEl.style.display = 'none';
+  const chev = thinkingEl.querySelector('.tool-chev');
+  if (chev) chev.textContent = '▸';
+}
+
+function toggleThinking() {
+  if (!thinkingEl) return;
+  const bodyEl = thinkingEl.querySelector('.thinking-body');
+  const chev = thinkingEl.querySelector('.tool-chev');
+  const open = bodyEl.style.display !== 'none';
+  bodyEl.style.display = open ? 'none' : 'block';
+  chev.textContent = open ? '▸' : '▾';
+}
+
 // ── Memory ────────────────────────────────────────────
 
 async function loadMemories() {
+  loadMemoryMaintenance();
   try {
-    const resp = await fetch(`${API_BASE}/memories/`);
+    // 优先用 dashboard（含元数据），失败回退到简单列表。
+    // 用 apiRequest：401 时自动弹登录框，而不是静默失败。
+    const resp = await apiRequest(`${API_BASE}/memories/dashboard`);
+    if (resp.ok) {
+      const data = await resp.json();
+      renderMemories(data.memory || [], data.user || []);
+      renderMemoryStats(data);
+      loadMemoryConflicts(data.pending_conflicts);
+      return;
+    }
+  } catch (e) { /* fallthrough */ }
+
+  try {
+    const resp = await apiRequest(`${API_BASE}/memories/`);
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const data = await resp.json();
-    // 后端返回结构: {"memory": [...], "user": [...]}
     const memory = data.memory || data.entries || data.memory_entries || [];
     const user = data.user || data.user_entries || [];
     renderMemories(memory, user);
+    document.getElementById('memoryStats').innerHTML = '';
   } catch {
     const grid = document.getElementById('memoryGrid');
     grid.innerHTML = '<div class="card"><div class="card-content" style="color:var(--text-muted)">记忆加载失败，请确认服务已启动。</div></div>';
   }
 }
 
+function memorySourceLabel(src) {
+  return { manual: '手动', learning: '学习复盘', consolidation: '每日整理' }[src] || src || '手动';
+}
+
+function renderMemoryStats(data) {
+  const box = document.getElementById('memoryStats');
+  const mem = data.memory || [];
+  const user = data.user || [];
+  const cold = mem.filter(m => m.cold).length + user.filter(u => u.cold).length;
+  const m = data.maintenance || {};
+  box.innerHTML = `
+    <span>🧠 记忆 <b>${data.memory_count || 0}</b> · 画像 <b>${data.user_count || 0}</b></span>
+    <span>🧊 冷记忆 <b>${cold}</b>（90 天未用自动降权）</span>
+    <span>⚠️ 待确认冲突 <b>${data.pending_conflicts || 0}</b></span>
+    <span>🕐 上次整理：${m.summary ? escapeHtml(m.summary) : '（每日 2 点自动）'}</span>
+  `;
+}
+
 function renderMemories(memories, users) {
   const grid = document.getElementById('memoryGrid');
-  let html = '';
-  memories.forEach((m, i) => {
-    const text = typeof m === 'string' ? m : (m.content || '');
-    html += `<div class="card">
+  const renderOne = (item, idx, target, tagClass, tagLabel) => {
+    const text = typeof item === 'string' ? item : (item.content || '');
+    const meta = (typeof item === 'object' && item !== null) ? item : null;
+    const tag = meta && meta.source ? memorySourceLabel(meta.source) : '手动';
+    const cold = meta && meta.cold ? ' 🧊' : '';
+    const pinned = meta && meta.pinned ? ' 📌' : '';
+    const stars = meta ? '★'.repeat(meta.weight || 3) : '★★★';
+    return `<div class="card">
       <div class="card-header">
-        <span class="card-tag memory">MEMORY</span>
+        <span class="card-tag ${tagClass}">${tagLabel} · ${tag}${cold}${pinned}</span>
         <div class="card-actions">
-          <button class="card-action danger" onclick="deleteMemory('memory',${i})">删除</button>
+          <span style="color:var(--amber,#f5a623);font-size:0.75rem;margin-right:4px;" title="权重">${stars}</span>
+          <button class="card-action" onclick="editMemory('${target}',${idx})">编辑</button>
+          <button class="card-action danger" onclick="deleteMemory('${target}',${idx})">删除</button>
         </div>
       </div>
       <div class="card-content">${escapeHtml(text)}</div>
     </div>`;
-  });
-  users.forEach((u, i) => {
-    const text = typeof u === 'string' ? u : (u.content || '');
-    html += `<div class="card">
-      <div class="card-header">
-        <span class="card-tag user">USER</span>
-        <div class="card-actions">
-          <button class="card-action danger" onclick="deleteMemory('user',${i})">删除</button>
-        </div>
-      </div>
-      <div class="card-content">${escapeHtml(text)}</div>
-    </div>`;
-  });
+  };
+  let html = memories.map((m, i) => renderOne(m, i, 'memory', 'memory', 'MEMORY')).join('');
+  html += users.map((u, i) => renderOne(u, i, 'user', 'user', 'USER')).join('');
   grid.innerHTML = html || '<div class="card"><div class="card-content" style="color:var(--text-muted)">暂无记忆条目。在上方输入框添加第一条记忆吧。</div></div>';
   document.getElementById('memoryCount').textContent = memories.length + users.length;
+}
+
+// ── 记忆编辑 ──────────────────────────────────────────
+
+async function editMemory(target, index) {
+  // 从 dashboard 拿当前条目数据（index 是原始列表索引，非排序后位置）
+  const resp = await apiRequest(`${API_BASE}/memories/dashboard`);
+  const data = await resp.json();
+  const list = target === 'memory' ? (data.memory || []) : (data.user || []);
+  const entry = list.find(e => e.index === index) || list[index];
+  if (!entry) { toast('条目不存在', 'error'); return; }
+  const realIndex = entry.index;
+
+  const content = prompt('编辑记忆内容：', entry.content);
+  if (content === null) return;
+  const weight = prompt('权重（1-5，越高越优先）：', String(entry.weight || 3));
+  if (weight === null) return;
+  const pinned = confirm(entry.pinned ? '取消固定？（冷记忆将参与降权）' : '固定这条记忆？（永不降权）');
+
+  try {
+    const r = await apiRequest(`${API_BASE}/memories/`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        target, index: realIndex,
+        content: content.trim(),
+        weight: parseInt(weight) || 3,
+        pinned,
+      }),
+    });
+    if (!r.ok) throw new Error((await r.json().catch(()=>{})).detail || `HTTP ${r.status}`);
+    toast('记忆已更新');
+    loadMemories();
+  } catch (e) { toast('更新失败: ' + e.message, 'error'); }
+}
+
+// ── 记忆维护状态 ─────────────────────────────────────
+
+async function loadMemoryMaintenance() {
+  const box = document.getElementById('memoryMaintenanceStatus');
+  if (!box) return;
+  try {
+    const resp = await apiRequest(`${API_BASE}/memories/maintenance`);
+    const m = resp.ok ? await resp.json() : null;
+    if (!m) throw new Error('no data');
+    const running = m.running;
+    box.innerHTML = (running
+      ? '<span class="badge-dot" style="background:var(--green,#22c55e);"></span> 维护线程运行中'
+      : '<span class="badge-dot" style="background:var(--red);"></span> 维护线程未运行') +
+      (m.date ? ` · 最近整理 ${escapeHtml(String(m.date))}` : '') +
+      (m.summary ? ` · ${escapeHtml(m.summary)}` : '');
+  } catch {
+    box.innerHTML = '维护状态获取失败';
+  }
+}
+
+// ── 记忆批量清理 ─────────────────────────────────────
+
+async function batchCleanup() {
+  // 批量清理冷记忆（90 天未用的降权记忆）
+  try {
+    const resp = await apiRequest(`${API_BASE}/memories/dashboard`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    const coldMem = (data.memory || []).filter(m => m.cold && typeof m.content === 'string' && m.content.trim());
+    const coldUser = (data.user || []).filter(m => m.cold && typeof m.content === 'string' && m.content.trim());
+    const total = coldMem.length + coldUser.length;
+    if (!total) { toast('没有需要清理的冷记忆', 'info'); return; }
+    if (!confirm(`将批量删除 ${total} 条冷记忆（90 天未使用）。\n确认继续？`)) return;
+
+    const operations = [
+      ...coldMem.map(m => ({ op: 'remove', old_text: m.content.trim() })),
+      ...coldUser.map(m => ({ op: 'remove', old_text: m.content.trim() })),
+    ];
+    const batchResp = await apiRequest(`${API_BASE}/memories/batch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target: 'memory', operations }),
+    });
+    if (!batchResp.ok) throw new Error((await batchResp.json().catch(()=>{})).detail || `HTTP ${batchResp.status}`);
+    toast(`已清理 ${total} 条冷记忆`);
+    loadMemories();
+  } catch (e) { toast('批量清理失败: ' + e.message, 'error'); }
+}
+
+// ── 记忆整理 / 冲突 ──────────────────────────────────
+
+async function consolidateNow(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = '整理中…'; }
+  try {
+    const resp = await apiRequest(`${API_BASE}/memories/consolidate`, {
+      method: 'POST',
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const r = await resp.json();
+    toast(`整理完成：新增 ${r.new_facts_added || 0} 条，发现 ${r.conflicts_found || 0} 个冲突`);
+    loadMemories();
+  } catch (e) {
+    toast('整理失败: ' + e.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🔄 立即整理'; }
+  }
+}
+
+async function loadMemoryConflicts(count) {
+  const box = document.getElementById('conflictBox');
+  if (!count) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  try {
+    const resp = await apiRequest(`${API_BASE}/memories/conflicts`);
+    const data = await resp.json();
+    const conflicts = data.conflicts || [];
+    if (!conflicts.length) { box.style.display = 'none'; return; }
+    box.style.display = 'block';
+    box.innerHTML = `<div style="font-weight:600;margin-bottom:8px;">⚠️ 发现 ${conflicts.length} 个记忆冲突，请确认如何处理：</div>` +
+      conflicts.map(c => `
+        <div class="list-item" style="margin-bottom:8px;font-size:0.8rem;">
+          <div><b>新事实</b>：${escapeHtml(c.new_fact)}</div>
+          <div class="meta-text" style="margin-top:4px;"><b>已有记忆</b>：${escapeHtml(c.existing_memory)}</div>
+          <div class="meta-text" style="margin-top:4px;">原因：${escapeHtml(c.reasoning || '')}</div>
+          <div class="filter-bar" style="margin-top:8px;">
+            <button class="btn btn-primary" style="padding:4px 10px;font-size:0.75rem;" onclick="resolveConflict('${c.id}','keep_new')">用新事实</button>
+            <button class="btn btn-ghost" style="padding:4px 10px;font-size:0.75rem;" onclick="resolveConflict('${c.id}','keep_existing')">保留旧的</button>
+            <button class="btn btn-ghost" style="padding:4px 10px;font-size:0.75rem;" onclick="resolveConflict('${c.id}','skip')">忽略</button>
+          </div>
+        </div>`).join('');
+  } catch (e) {
+    box.style.display = 'none';
+  }
+}
+
+async function resolveConflict(id, action) {
+  try {
+    const resp = await apiRequest(`${API_BASE}/memories/conflicts/${id}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    toast('冲突已处理');
+    loadMemories();
+  } catch (e) { toast('处理失败: ' + e.message, 'error'); }
 }
 
 async function addMemory() {
@@ -1640,9 +3345,8 @@ async function addMemory() {
   if (!content) return;
 
   try {
-    const resp = await fetch(`${API_BASE}/memories/`, {
+    const resp = await apiRequest(`${API_BASE}/memories/`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ target: target, content: content }),
     });
     if (!resp.ok) {
@@ -1659,20 +3363,20 @@ async function addMemory() {
 
 async function deleteMemory(target, index) {
   try {
-    // 先获取列表，找到对应条目的完整文本
-    const resp = await fetch(`${API_BASE}/memories/`);
+    // 从 dashboard 取条目（用原始 index 定位），避免索引因热度排序错位
+    const resp = await apiRequest(`${API_BASE}/memories/dashboard`);
     const data = await resp.json();
     const entries = target === 'memory'
       ? (data.memory || data.entries || data.memory_entries || [])
       : (data.user || data.user_entries || []);
-    const entry = entries[index];
+    const entry = entries.find(e => e && e.index === index) || entries[index];
     if (entry == null) { await loadMemories(); return; }
     const entryText = typeof entry === 'string' ? entry : (entry.content || '');
+    if (!confirm(`确定删除这条记忆？\n\n${entryText.slice(0, 60)}${entryText.length > 60 ? '…' : ''}`)) return;
 
     // 后端 DELETE 接口需要精确匹配的 old_text
-    const delResp = await fetch(`${API_BASE}/memories/`, {
+    const delResp = await apiRequest(`${API_BASE}/memories/`, {
       method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ target: target, old_text: entryText }),
     });
     if (!delResp.ok) {
@@ -1690,7 +3394,7 @@ async function deleteMemory(target, index) {
 
 async function loadSkills() {
   try {
-    const resp = await fetch(`${API_BASE}/skills/`);
+    const resp = await apiRequest(`${API_BASE}/skills/`);
     if (!resp.ok) { showBuiltInSkills(); return; }
     const data = await resp.json();
     renderSkills(data.skills || data);
@@ -1718,7 +3422,13 @@ function renderSkills(skills) {
     <div class="skill-card" onclick="showSkillDetail('${s.name}')">
       <div class="skill-name">${s.name}</div>
       <div class="skill-desc">${s.description || ''}</div>
-      <div class="skill-category">${s.category || ''}</div>
+      <div class="skill-category" style="display:flex;justify-content:space-between;align-items:center;">
+        <span>${s.category || ''}</span>
+        <span style="display:flex;gap:6px;">
+          <button class="card-action" onclick="event.stopPropagation();editSkill('${s.name}')" title="编辑技能" style="background:none;border:none;color:var(--text-secondary);cursor:pointer;font-size:0.75rem;">✎</button>
+          <button class="card-action danger" onclick="event.stopPropagation();deleteSkill('${s.name}')" title="删除技能" style="background:none;border:none;color:var(--red);cursor:pointer;font-size:0.75rem;">✕</button>
+        </span>
+      </div>
     </div>
   `).join('');
   document.getElementById('skillsCount').textContent = skills.length;
@@ -1729,16 +3439,21 @@ async function showSkillDetail(name) {
   detail.style.display = 'block';
   detail.innerHTML = '<div class="typing-indicator"><span></span><span></span><span></span></div> 加载中…';
   try {
-    const resp = await fetch(`${API_BASE}/skills/${name}`);
+    const resp = await apiRequest(`${API_BASE}/skills/${name}`);
     if (!resp.ok) throw new Error('Not found');
     const data = await resp.json();
+    const files = (data.support_files || []).map(f => `<span class="badge-pill" style="cursor:pointer;" onclick="viewSkillFile('${name}','${f.replace(/'/g,"\\'")}')">${escapeHtml(f)}</span>`).join(' ') || '<span class="meta-text">无</span>';
     detail.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:start;margin-bottom:16px;">
         <div>
           <h3 style="font-family:var(--font-mono);color:var(--accent);font-size:1.2rem;">${data.name || name}</h3>
           <div style="color:var(--text-muted);font-size:0.8rem;margin-top:4px;">${data.category || ''}</div>
+          <div style="margin-top:8px;"><span class="meta-text" style="margin-right:6px;">关联文件：</span>${files}</div>
         </div>
-        <button class="btn btn-ghost" onclick="document.getElementById('skillDetail').style.display='none'" style="font-size:0.8rem;">关闭</button>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-ghost" onclick="editSkill('${name}')" style="font-size:0.8rem;">✎ 编辑</button>
+          <button class="btn btn-ghost" onclick="hidePanel('skillDetail')" style="font-size:0.8rem;">关闭</button>
+        </div>
       </div>
       <pre style="background:var(--bg-primary);border-radius:var(--radius);padding:16px;overflow-x:auto;font-size:0.82rem;color:var(--text-secondary);white-space:pre-wrap;">${escapeHtml(data.content || data.description || 'No details')}</pre>
     `;
@@ -1747,20 +3462,518 @@ async function showSkillDetail(name) {
   }
 }
 
+async function viewSkillFile(name, file) {
+  try {
+    const resp = await apiRequest(`${API_BASE}/skills/${name}?file=${encodeURIComponent(file)}`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    const detail = document.getElementById('skillDetail');
+    const pre = detail.querySelector('pre');
+    const content = data.content || '';
+    const block = document.createElement('div');
+    block.style.marginTop = '12px';
+    block.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <span class="mono-text" style="font-weight:600;">${escapeHtml(file)}</span>
+        <button class="btn btn-ghost" onclick="this.parentElement.parentElement.remove()" style="font-size:0.72rem;">关闭</button>
+      </div>
+      <pre style="background:var(--bg-primary);border-radius:var(--radius);padding:12px;overflow-x:auto;font-size:0.78rem;color:var(--text-secondary);white-space:pre-wrap;max-height:300px;overflow-y:auto;">${escapeHtml(content)}</pre>`;
+    if (pre && pre.parentElement) pre.parentElement.appendChild(block);
+  } catch (e) {
+    toast('读取文件失败: ' + e.message, 'error');
+  }
+}
+
+// ── 技能编辑 ──────────────────────────────────────────
+
+let editingSkillName = '';
+
+async function editSkill(name) {
+  editingSkillName = name;
+  document.getElementById('skillEditNameLabel').textContent = name;
+  try {
+    const resp = await apiRequest(`${API_BASE}/skills/${name}`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    document.getElementById('skillEditContent').value = data.content || '';
+    renderSkillFiles(data.support_files || []);
+    hidePanel('skillDetail');
+    document.getElementById('skillEditForm').style.display = 'block';
+  } catch (e) {
+    toast('加载技能失败: ' + e.message, 'error');
+  }
+}
+
+function renderSkillFiles(files) {
+  const box = document.getElementById('skillFileList');
+  if (!files || !files.length) { box.innerHTML = '<div class="meta-text">暂无关联文件</div>'; return; }
+  box.innerHTML = files.map(f => {
+    const parts = f.split('/');
+    const subdir = parts[0];
+    const filename = parts.slice(1).join('/');
+    return `<div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:0.78rem;">
+      <span class="mono-text" style="word-break:break-all;">${escapeHtml(f)}</span>
+      <button class="btn btn-ghost" onclick="deleteSkillFile('${subdir}','${filename.replace(/'/g,"\\'")}')" style="font-size:0.72rem;color:var(--red);flex-shrink:0;">删除</button>
+    </div>`;
+  }).join('');
+}
+
+async function saveSkillEdit() {
+  const content = document.getElementById('skillEditContent').value.trim();
+  if (!content) { toast('内容不能为空', 'error'); return; }
+  try {
+    const resp = await apiRequest(`${API_BASE}/skills/${editingSkillName}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content }),
+    });
+    if (!resp.ok) throw new Error((await resp.json().catch(()=>{})).detail || `HTTP ${resp.status}`);
+    toast(`技能 ${editingSkillName} 已保存`);
+    hidePanel('skillEditForm');
+    loadSkills();
+  } catch (e) { toast('保存失败: ' + e.message, 'error'); }
+}
+
+async function addSkillFile() {
+  const name = editingSkillName;
+  const subdir = document.getElementById('skillFileSubdir').value;
+  const filename = document.getElementById('skillFileName').value.trim();
+  const content = document.getElementById('skillFileContent').value.trim();
+  if (!filename) { toast('请输入文件名', 'error'); return; }
+  try {
+    const resp = await apiRequest(`${API_BASE}/skills/${name}/files`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ subdir, filename, content }),
+    });
+    if (!resp.ok) throw new Error((await resp.json().catch(()=>{})).detail || `HTTP ${resp.status}`);
+    toast('关联文件已添加');
+    document.getElementById('skillFileName').value = '';
+    document.getElementById('skillFileContent').value = '';
+    // 刷新文件列表（刷新失败不阻塞主流程）
+    try {
+      const detailResp = await apiRequest(`${API_BASE}/skills/${name}`);
+      if (detailResp.ok) {
+        const data = await detailResp.json();
+        renderSkillFiles(data.support_files || []);
+      }
+    } catch (e) { /* 刷新失败忽略 */ }
+  } catch (e) { toast('添加失败: ' + e.message, 'error'); }
+}
+
+async function deleteSkillFile(subdir, filename) {
+  if (!confirm(`删除关联文件 ${subdir}/${filename}？`)) return;
+  try {
+    const resp = await apiRequest(`${API_BASE}/skills/${editingSkillName}/files?subdir=${encodeURIComponent(subdir)}&filename=${encodeURIComponent(filename)}`, { method: 'DELETE' });
+    if (!resp.ok) throw new Error((await resp.json().catch(()=>{})).detail || `HTTP ${resp.status}`);
+    toast('关联文件已删除');
+    // 刷新文件列表（刷新失败不阻塞主流程）
+    try {
+      const detailResp = await apiRequest(`${API_BASE}/skills/${editingSkillName}`);
+      if (detailResp.ok) {
+        const data = await detailResp.json();
+        renderSkillFiles(data.support_files || []);
+      }
+    } catch (e) { /* 刷新失败忽略 */ }
+  } catch (e) { toast('删除失败: ' + e.message, 'error'); }
+}
+
+// ── Skills 管理 ───────────────────────────────────────
+
+function showCreateSkill() {
+  document.getElementById('skillCreateForm').style.display = 'block';
+}
+
+async function createSkill() {
+  const name = document.getElementById('skillCreateName').value.trim();
+  const category = document.getElementById('skillCreateCategory').value.trim();
+  const content = document.getElementById('skillCreateContent').value.trim();
+  if (!name || !content) { toast('技能名称和内容必填', 'error'); return; }
+  try {
+    const resp = await apiRequest(`${API_BASE}/skills/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, category: category || 'general', content }),
+    });
+    if (!resp.ok) throw new Error((await resp.json().catch(()=>{})).detail || `HTTP ${resp.status}`);
+    toast(`技能 ${name} 已创建`);
+    document.getElementById('skillCreateForm').style.display = 'none';
+    document.getElementById('skillCreateName').value = '';
+    document.getElementById('skillCreateCategory').value = '';
+    document.getElementById('skillCreateContent').value = '';
+    loadSkills();
+  } catch (e) { toast('创建失败: ' + e.message, 'error'); }
+}
+
+function showInstallSkill() {
+  document.getElementById('skillInstallForm').style.display = 'block';
+}
+
+async function installSkill() {
+  const url = document.getElementById('skillInstallUrl').value.trim();
+  const category = document.getElementById('skillInstallCategory').value.trim();
+  if (!url) { toast('请输入 URL', 'error'); return; }
+  try {
+    const resp = await apiRequest(`${API_BASE}/skills/install`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url, category: category || 'general' }),
+    });
+    if (!resp.ok) throw new Error((await resp.json().catch(()=>{})).detail || `HTTP ${resp.status}`);
+    toast('技能已安装');
+    document.getElementById('skillInstallForm').style.display = 'none';
+    document.getElementById('skillInstallUrl').value = '';
+    document.getElementById('skillInstallCategory').value = '';
+    loadSkills();
+  } catch (e) { toast('安装失败: ' + e.message, 'error'); }
+}
+
+async function deleteSkill(name) {
+  if (!confirm(`确定删除技能 ${name}？`)) return;
+  try {
+    const resp = await apiRequest(`${API_BASE}/skills/${name}`, { method: 'DELETE' });
+    if (!resp.ok) throw new Error('删除失败');
+    toast('技能已删除');
+    loadSkills();
+  } catch (e) { toast('删除失败: ' + e.message, 'error'); }
+}
+
+// ── 插件 ──────────────────────────────────────────────
+
+let pluginCurrentTab = 'zip';
+
+async function loadPlugins() {
+  const grid = document.getElementById('pluginsGrid');
+  if (!grid) return;
+  try {
+    const resp = await apiRequest(`${API_BASE}/plugins/`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    renderPlugins(data.plugins || []);
+  } catch (e) {
+    grid.innerHTML = `<div class="empty-state">插件加载失败: ${escapeHtml(e.message)}</div>`;
+  }
+}
+
+function renderPlugins(plugins) {
+  const grid = document.getElementById('pluginsGrid');
+  document.getElementById('pluginsCount').textContent = plugins.length;
+  if (!plugins.length) {
+    grid.innerHTML = '<div class="card"><div class="card-content" style="color:var(--text-muted)">暂无插件。安装一个包含技能 / 工具 / 钩子的扩展包吧。</div></div>';
+    return;
+  }
+  grid.innerHTML = plugins.map(p => `
+    <div class="skill-card" onclick="showPluginDetail('${p.name}')">
+      <div class="skill-name">${escapeHtml(p.name)}</div>
+      <div class="skill-desc">${escapeHtml(p.description || '')}</div>
+      <div class="skill-category" style="display:flex;justify-content:space-between;align-items:center;">
+        <span>v${escapeHtml(p.version || '?')} ${p.has_skill ? '📖' : ''}${p.has_tools ? '🔧' : ''}${p.has_hooks ? '⚡' : ''}</span>
+        <button class="card-action danger" onclick="event.stopPropagation();deletePlugin('${p.name}')" title="卸载插件" style="background:none;border:none;color:var(--red);cursor:pointer;font-size:0.75rem;">✕</button>
+      </div>
+    </div>`).join('');
+}
+
+function setPluginTab(tab) {
+  pluginCurrentTab = tab;
+  ['zip', 'url', 'path'].forEach(t => {
+    document.getElementById(`pluginForm${t[0].toUpperCase() + t.slice(1)}`).style.display = t === tab ? 'block' : 'none';
+    const btn = document.getElementById(`pluginTab${t[0].toUpperCase() + t.slice(1)}`);
+    if (btn) btn.classList.toggle('btn-primary', t === tab);
+  });
+}
+
+function showInstallPlugin() {
+  document.getElementById('pluginInstallForm').style.display = 'block';
+  setPluginTab('zip');
+}
+
+async function installPlugin() {
+  const tab = pluginCurrentTab;
+  try {
+    let resp;
+    if (tab === 'zip') {
+      const file = document.getElementById('pluginZipFile').files[0];
+      if (!file) { toast('请选择 zip 文件', 'error'); return; }
+      const fd = new FormData();
+      fd.append('file', file, file.name);
+      const token = getAuthToken();
+      // multipart 不走 apiRequest（apiRequest 强制 JSON header）
+      resp = await fetch(`${API_BASE}/plugins/install`, {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: fd,
+      });
+      if (resp.status === 401) { localStorage.removeItem('devai_jwt_token'); openTokenModal(); return; }
+    } else {
+      const body = tab === 'url'
+        ? { source_type: 'url', url: document.getElementById('pluginInstallUrl').value.trim() }
+        : { source_type: 'path', path: document.getElementById('pluginInstallPath').value.trim() };
+      resp = await apiRequest(`${API_BASE}/plugins/install`, { method: 'POST', body: JSON.stringify(body) });
+    }
+    if (!resp.ok) throw new Error((await resp.json().catch(() => ({}))).detail || `HTTP ${resp.status}`);
+    const result = await resp.json().catch(() => ({}));
+    toast(`插件 ${result.name || ''} 已安装${(result.tools || []).length ? `，${result.tools.length} 个工具` : ''}`);
+    hidePanel('pluginInstallForm');
+    ['pluginZipFile', 'pluginInstallUrl', 'pluginInstallPath'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+    loadPlugins();
+  } catch (e) { toast('安装失败: ' + e.message, 'error'); }
+}
+
+async function showPluginDetail(name) {
+  const detail = document.getElementById('pluginDetail');
+  detail.style.display = 'block';
+  detail.innerHTML = '<div class="typing-indicator"><span></span><span></span><span></span></div> 加载中…';
+  try {
+    const resp = await apiRequest(`${API_BASE}/plugins/${name}`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    const m = data.manifest || {};
+    const tools = (data.tools || []).map(t => `<span class="badge-pill">${escapeHtml(t)}</span>`).join(' ') || '<span class="meta-text">无</span>';
+    const hooks = (data.hooks || []).map(h => `<div class="meta-text" style="font-size:0.75rem;">⚡ ${escapeHtml(h.event)} → ${escapeHtml(h.action)}${h.enabled === false ? '（已禁用）' : ''}</div>`).join('') || '<span class="meta-text">无</span>';
+    detail.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:start;margin-bottom:16px;">
+        <div>
+          <h3 style="font-family:var(--font-mono);color:var(--accent);font-size:1.2rem;">${escapeHtml(name)}</h3>
+          <div style="color:var(--text-muted);font-size:0.8rem;margin-top:4px;">v${escapeHtml(m.version || '')} ${escapeHtml(m.author || '')} ${escapeHtml(m.license || '')}</div>
+          <div style="margin-top:6px;font-size:0.85rem;">${escapeHtml(m.description || '')}</div>
+        </div>
+        <button class="btn btn-ghost" onclick="hidePanel('pluginDetail')" style="font-size:0.8rem;">关闭</button>
+      </div>
+      <div class="section-block">
+        <div class="section-title" style="font-size:0.85rem;">🔧 工具（${(data.tools || []).length}）</div>
+        <div style="margin-top:6px;">${tools}</div>
+      </div>
+      <div class="section-block">
+        <div class="section-title" style="font-size:0.85rem;">⚡ 钩子（${(data.hooks || []).length}）</div>
+        <div style="margin-top:6px;">${hooks}</div>
+      </div>
+      <div class="section-block">
+        <div class="section-title" style="font-size:0.85rem;">📖 技能</div>
+        <div style="margin-top:6px;">${data.skill ? '<span class="badge-pill badge-success">已安装</span>' : '<span class="meta-text">无</span>'}</div>
+      </div>`;
+  } catch (e) {
+    detail.innerHTML = `<div style="color:var(--text-muted);text-align:center;padding:24px;">插件详情加载失败: ${escapeHtml(e.message)}</div>`;
+  }
+}
+
+async function deletePlugin(name) {
+  if (!confirm(`确定卸载插件 ${name}？其技能、工具、钩子将一并移除。`)) return;
+  try {
+    const resp = await apiRequest(`${API_BASE}/plugins/${name}`, { method: 'DELETE' });
+    if (!resp.ok) throw new Error((await resp.json().catch(() => ({}))).detail || '卸载失败');
+    toast(`插件 ${name} 已卸载`);
+    hidePanel('pluginDetail');
+    loadPlugins();
+  } catch (e) { toast('卸载失败: ' + e.message, 'error'); }
+}
+
+// ── Bundles ───────────────────────────────────────────
+
+function showCreateBundle() {
+  document.getElementById('bundleCreateForm').style.display = 'block';
+}
+
+async function loadBundles() {
+  try {
+    const resp = await apiRequest(`${API_BASE}/bundles/`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    renderBundles(data.bundles || []);
+  } catch {
+    document.getElementById('bundleList').innerHTML = '<div class="card"><div class="card-content" style="color:var(--text-muted);text-align:center;">技能组合加载失败</div></div>';
+  }
+}
+
+function renderBundles(bundles) {
+  const list = document.getElementById('bundleList');
+  list.innerHTML = bundles.length ? bundles.map(b => `
+    <div class="job-card">
+      <div class="job-status ${b.enabled !== false ? 'active' : 'paused'}"></div>
+      <div class="job-info">
+        <div class="job-name">${escapeHtml(b.name)}</div>
+        <div class="job-desc">${escapeHtml(b.description || '')}</div>
+        <div class="job-schedule" style="font-size:0.75rem;">${(b.skills || []).map(s => `<span style="background:var(--accent-soft);border-radius:4px;padding:2px 6px;margin-right:4px;">${escapeHtml(s)}</span>`).join('')}</div>
+      </div>
+      <div style="display:flex;gap:4px;flex-shrink:0;">
+        <button class="btn btn-ghost" onclick="toggleBundle('${b.name}', ${b.enabled !== false})" style="font-size:0.78rem;">${b.enabled !== false ? '停用' : '启用'}</button>
+        <button class="btn btn-ghost" onclick="deleteBundle('${b.name}')" style="font-size:0.78rem;color:var(--red)">删除</button>
+      </div>
+    </div>
+  `).join('') : '<div class="card"><div class="card-content" style="color:var(--text-muted);text-align:center;">暂无技能组合。创建一个把相关技能打包吧。</div></div>';
+}
+
+async function createBundle() {
+  const name = document.getElementById('bundleCreateName').value.trim();
+  const desc = document.getElementById('bundleCreateDesc').value.trim();
+  const skillsStr = document.getElementById('bundleCreateSkills').value.trim();
+  const skills = skillsStr.split(',').map(s => s.trim()).filter(Boolean);
+  if (!name || !skills.length) { toast('组合名称和技能必填', 'error'); return; }
+  try {
+    const resp = await apiRequest(`${API_BASE}/bundles/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, description: desc, skills }),
+    });
+    if (!resp.ok) throw new Error((await resp.json().catch(()=>{})).detail || `HTTP ${resp.status}`);
+    toast(`组合 ${name} 已创建`);
+    document.getElementById('bundleCreateForm').style.display = 'none';
+    document.getElementById('bundleCreateName').value = '';
+    document.getElementById('bundleCreateDesc').value = '';
+    document.getElementById('bundleCreateSkills').value = '';
+    loadBundles();
+  } catch (e) { toast('创建失败: ' + e.message, 'error'); }
+}
+
+async function toggleBundle(name, currentEnabled) {
+  try {
+    const resp = await apiRequest(`${API_BASE}/bundles/${name}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: !currentEnabled }),
+    });
+    if (!resp.ok) throw new Error('更新失败');
+    loadBundles();
+  } catch (e) { toast('操作失败: ' + e.message, 'error'); }
+}
+
+async function deleteBundle(name) {
+  if (!confirm(`确定删除组合 ${name}？（不会删除技能本身）`)) return;
+  try {
+    const resp = await apiRequest(`${API_BASE}/bundles/${name}`, { method: 'DELETE' });
+    if (!resp.ok) throw new Error('删除失败');
+    toast('组合已删除');
+    loadBundles();
+  } catch (e) { toast('删除失败: ' + e.message, 'error'); }
+}
+
+// ── Hooks ─────────────────────────────────────────────
+
+function showCreateHook() {
+  document.getElementById('hookCreateForm').style.display = 'block';
+}
+
+async function loadHooks() {
+  try {
+    const resp = await apiRequest(`${API_BASE}/hooks/`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    renderHooks(data.hooks || []);
+  } catch {
+    document.getElementById('hookList').innerHTML = '<div class="card"><div class="card-content" style="color:var(--text-muted);text-align:center;">钩子加载失败</div></div>';
+  }
+}
+
+function renderHooks(hooks) {
+  const list = document.getElementById('hookList');
+  list.innerHTML = hooks.length ? hooks.map(h => `
+    <div class="job-card">
+      <div class="job-status ${h.enabled !== false ? 'active' : 'paused'}"></div>
+      <div class="job-info">
+        <div class="job-name">${escapeHtml(h.name || h.id)}</div>
+        <div class="job-desc">${escapeHtml(h.event || '')} → ${escapeHtml(h.action || '')}</div>
+        <div class="job-schedule" style="font-size:0.75rem;color:var(--text-muted);">${escapeHtml(JSON.stringify(h.config || {}))}</div>
+      </div>
+      <div style="display:flex;gap:4px;flex-shrink:0;">
+        <button class="btn btn-ghost" onclick="toggleHook('${h.id}', ${h.enabled !== false})" style="font-size:0.78rem;">${h.enabled !== false ? '停用' : '启用'}</button>
+        <button class="btn btn-ghost" onclick="deleteHook('${h.id}')" style="font-size:0.78rem;color:var(--red)">删除</button>
+      </div>
+    </div>
+  `).join('') : '<div class="card"><div class="card-content" style="color:var(--text-muted);text-align:center;">暂无钩子。创建第一个钩子，让对话/工具调用自动触发动作。</div></div>';
+}
+
+async function createHook() {
+  const name = document.getElementById('hookName').value.trim();
+  const event = document.getElementById('hookEvent').value;
+  const action = document.getElementById('hookAction').value;
+  const configValue = document.getElementById('hookConfigUrl').value.trim();
+  if (!name) { toast('钩子名称必填', 'error'); return; }
+  let config = {};
+  if (action === 'webhook') { if (!configValue) { toast('webhook 需要 URL', 'error'); return; } config = { url: configValue }; }
+  else if (action === 'command') { if (!configValue) { toast('command 需要命令', 'error'); return; } config = { command: configValue }; }
+  else if (action === 'log') { config = configValue ? { path: configValue } : {}; }
+  try {
+    const resp = await apiRequest(`${API_BASE}/hooks/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, event, action, config }),
+    });
+    if (!resp.ok) throw new Error((await resp.json().catch(()=>{})).detail || `HTTP ${resp.status}`);
+    toast(`钩子 ${name} 已创建`);
+    document.getElementById('hookCreateForm').style.display = 'none';
+    document.getElementById('hookName').value = '';
+    document.getElementById('hookConfigUrl').value = '';
+    loadHooks();
+  } catch (e) { toast('创建失败: ' + e.message, 'error'); }
+}
+
+async function toggleHook(id, currentEnabled) {
+  try {
+    const resp = await apiRequest(`${API_BASE}/hooks/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: !currentEnabled }),
+    });
+    if (!resp.ok) throw new Error('更新失败');
+    loadHooks();
+  } catch (e) { toast('操作失败: ' + e.message, 'error'); }
+}
+
+async function deleteHook(id) {
+  if (!confirm('确定删除该钩子？')) return;
+  try {
+    const resp = await apiRequest(`${API_BASE}/hooks/${id}`, { method: 'DELETE' });
+    if (!resp.ok) throw new Error('删除失败');
+    toast('钩子已删除');
+    loadHooks();
+  } catch (e) { toast('删除失败: ' + e.message, 'error'); }
+}
+
 // ── Cron ──────────────────────────────────────────────
 
 function showAddCron() {
+  document.getElementById('cronFormTitle').textContent = '新建定时任务';
+  document.getElementById('cronFormBtn').textContent = '创建';
+  document.getElementById('cronEditId').value = '';
+  ['cronName','cronDesc','cronPrompt','cronSchedule'].forEach(id => document.getElementById(id).value = '');
+  hidePanel('cronOutputPanel');
   document.getElementById('cronForm').style.display = 'block';
 }
 
 async function loadCronJobs() {
   try {
-    const resp = await fetch(`${API_BASE}/cron/`);
+    const resp = await apiRequest(`${API_BASE}/cron/`);
     const data = resp.ok ? await resp.json() : { jobs: [] };
     renderCronJobs(data.jobs || []);
   } catch {
-    renderCronJobs(JSON.parse(localStorage.getItem('devai_cron') || '[]'));
+    const list = document.getElementById('cronList');
+    if (list) list.innerHTML = '<div class="meta-text" style="padding:12px;">定时任务加载失败，请确认服务已启动。</div>';
   }
+  loadSchedulerStatus();
+}
+
+async function loadSchedulerStatus() {
+  const box = document.getElementById('cronSchedulerStatus');
+  if (!box) return;
+  try {
+    const resp = await apiRequest(`${API_BASE}/cron/scheduler/status`);
+    const data = resp.ok ? await resp.json() : null;
+    if (!data) throw new Error('no data');
+    const s = data.scheduler || {};
+    const running = s.running;
+    const dot = running ? '<span class="badge-dot" style="background:var(--green,#22c55e);"></span>' : '<span class="badge-dot" style="background:var(--red);"></span>';
+    box.innerHTML = `${dot} 调度器 ${running ? '运行中' : '未启动'} · tick ${s.tick_count || 0} 次` +
+      ` · 任务 <b>${data.tenant_jobs_total || 0}</b>（启用 <b>${data.tenant_jobs_enabled || 0}</b>）` +
+      (s.heartbeat_alive === false ? ' · <span style="color:var(--red)">心跳异常</span>' : '');
+  } catch {
+    box.innerHTML = '调度器状态获取失败';
+  }
+}
+
+function _fmtSchedule(j) {
+  const s = j.schedule || {};
+  if (s.type === 'cron') return 'cron=' + (s.value || '');
+  if (s.type === 'interval') return 'every=' + (s.value || '');
+  return typeof j.schedule === 'string' ? j.schedule : JSON.stringify(j.schedule || {});
 }
 
 function renderCronJobs(jobs) {
@@ -1771,84 +3984,1060 @@ function renderCronJobs(jobs) {
       <div class="job-info">
         <div class="job-name">${escapeHtml(j.name || '未命名')}</div>
         <div class="job-desc">${escapeHtml(j.description || '')}</div>
-        <div class="job-schedule">${escapeHtml(typeof j.schedule === 'object' ? JSON.stringify(j.schedule) : j.schedule || '')}</div>
+        <div class="job-schedule">${escapeHtml(_fmtSchedule(j))}${j.next_run_at ? ' · 下次运行 ' + escapeHtml(String(j.next_run_at).replace('T',' ').slice(5,16)) : ''}</div>
       </div>
-      <button class="btn btn-ghost" onclick="deleteCron('${j.id}')" style="font-size:0.78rem;color:var(--red)">删除</button>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+        <button class="btn btn-ghost" onclick="showCronOutputs('${j.id}')" style="font-size:0.78rem;">📄 结果</button>
+        <button class="btn btn-ghost" onclick="editCron('${j.id}')" style="font-size:0.78rem;">✎ 编辑</button>
+        <button class="btn btn-ghost" onclick="deleteCron('${j.id}')" style="font-size:0.78rem;color:var(--red)">删除</button>
+      </div>
     </div>
   `).join('') : '<div class="card"><div class="card-content" style="color:var(--text-muted);text-align:center;">暂无定时任务</div></div>';
 }
 
-async function createCron() {
+async function editCron(id) {
+  try {
+    const resp = await apiRequest(`${API_BASE}/cron/${id}`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const j = await resp.json();
+    document.getElementById('cronFormTitle').textContent = '编辑定时任务';
+    document.getElementById('cronFormBtn').textContent = '保存修改';
+    document.getElementById('cronEditId').value = id;
+    document.getElementById('cronName').value = j.name || '';
+    document.getElementById('cronDesc').value = j.description || '';
+    document.getElementById('cronPrompt').value = j.prompt || '';
+    document.getElementById('cronSchedule').value = _fmtSchedule(j);
+    hidePanel('cronOutputPanel');
+    document.getElementById('cronForm').style.display = 'block';
+  } catch (e) {
+    toast('加载任务失败: ' + e.message, 'error');
+  }
+}
+
+async function saveCron() {
   const name = document.getElementById('cronName').value.trim();
   const desc = document.getElementById('cronDesc').value.trim();
   const prompt = document.getElementById('cronPrompt').value.trim();
   const scheduleRaw = document.getElementById('cronSchedule').value.trim();
+  const editId = document.getElementById('cronEditId').value;
   if (!name || !prompt) { toast('请填写名称和提示词', 'error'); return; }
 
   // Parse schedule
-  let schedule = {};
+  let schedule = null;
   if (scheduleRaw.startsWith('every=')) {
     schedule = { type: 'interval', value: scheduleRaw.replace('every=', '') };
   } else if (scheduleRaw.startsWith('cron=')) {
     schedule = { type: 'cron', value: scheduleRaw.replace('cron=', '') };
+  } else if (scheduleRaw) {
+    toast('调度格式错误：请用 every=1h 或 cron=0 9 * * *', 'error'); return;
   }
+  if (!schedule) { toast('请填写调度', 'error'); return; }
 
-  const job = { id: Date.now().toString(36), name, description: desc, prompt, schedule, enabled: true };
+  const payload = { name, description: desc, prompt, schedule };
 
   try {
-    const resp = await fetch(`${API_BASE}/cron/`, {
-      method: 'POST', 
-      body: JSON.stringify(job),
-    });
-    if (resp.ok) {
-      document.getElementById('cronForm').style.display = 'none';
-      ['cronName','cronDesc','cronPrompt','cronSchedule'].forEach(id => document.getElementById(id).value = '');
-      loadCronJobs();
-      toast('任务已创建');
-    } else {
-      // Fallback to localStorage
-      const jobs = JSON.parse(localStorage.getItem('devai_cron') || '[]');
-      jobs.push(job);
-      localStorage.setItem('devai_cron', JSON.stringify(jobs));
-      document.getElementById('cronForm').style.display = 'none';
-      loadCronJobs();
-      toast('任务已创建 (本地)');
+    const resp = editId
+      ? await apiRequest(`${API_BASE}/cron/${editId}`, { method: 'PATCH', body: JSON.stringify(payload) })
+      : await apiRequest(`${API_BASE}/cron/`, { method: 'POST', body: JSON.stringify(payload) });
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${resp.status}`);
     }
-  } catch {
-    const jobs = JSON.parse(localStorage.getItem('devai_cron') || '[]');
-    jobs.push(job);
-    localStorage.setItem('devai_cron', JSON.stringify(jobs));
-    document.getElementById('cronForm').style.display = 'none';
+    hidePanel('cronForm');
+    ['cronName','cronDesc','cronPrompt','cronSchedule'].forEach(id => document.getElementById(id).value = '');
+    document.getElementById('cronEditId').value = '';
     loadCronJobs();
-    toast('任务已创建 (本地)');
+    toast(editId ? '任务已更新' : '任务已创建');
+  } catch (e) {
+    toast((editId ? '更新失败: ' : '创建失败: ') + e.message, 'error');
   }
 }
 
 async function deleteCron(id) {
   try {
-    await fetch(`${API_BASE}/cron/${id}`, { method: 'DELETE' });
-  } catch {}
-  const jobs = JSON.parse(localStorage.getItem('devai_cron') || '[]').filter(j => j.id !== id);
-  localStorage.setItem('devai_cron', JSON.stringify(jobs));
-  loadCronJobs();
-  toast('任务已删除');
+    const resp = await apiRequest(`${API_BASE}/cron/${id}`, { method: 'DELETE' });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    loadCronJobs();
+    toast('任务已删除');
+  } catch (e) {
+    toast('删除失败: ' + e.message, 'error');
+  }
+}
+
+// ── Cron 输出查看 ─────────────────────────────────────
+
+let cronOutputJobId = '';
+
+async function showCronOutputs(id) {
+  cronOutputJobId = id;
+  const panel = document.getElementById('cronOutputPanel');
+  panel.style.display = 'block';
+  panel.innerHTML = '<div class="typing-indicator"><span></span><span></span><span></span></div> 加载输出列表…';
+  try {
+    const resp = await apiRequest(`${API_BASE}/cron/${id}/outputs?limit=30`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    const outs = data.outputs || [];
+    panel.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <h4 style="font-size:0.9rem;margin:0;">📄 执行结果 — ${escapeHtml(data.job_name || '')}（${outs.length} 个）</h4>
+        <div style="display:flex;gap:6px;">
+          ${outs.length ? `<button class="btn btn-ghost" onclick="pruneCronOutputs('${id}')" style="font-size:0.75rem;">清理旧输出</button>` : ''}
+          <button class="btn btn-ghost" onclick="hidePanel('cronOutputPanel')" style="font-size:0.75rem;">关闭</button>
+        </div>
+      </div>
+      ${outs.length ? `<div style="display:flex;flex-direction:column;gap:6px;max-height:360px;overflow-y:auto;">` +
+        outs.map(o => `<div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <span class="mono-text" style="font-size:0.78rem;cursor:pointer;word-break:break-all;" onclick="readCronOutput('${id}','${o.filename.replace(/'/g,"\\'")}')">${escapeHtml(o.filename)}</span>
+          <span style="font-size:0.72rem;color:var(--text-muted);cursor:pointer;" onclick="readCronOutput('${id}','${o.filename.replace(/'/g,"\\'")}')">查看 →</span>
+        </div>`).join('') + '</div>'
+        : '<div class="meta-text" style="color:var(--text-muted);">该任务还没有产生输出。</div>'}`;
+  } catch (e) {
+    panel.innerHTML = `<div style="color:var(--red);font-size:0.8rem;">加载输出失败: ${escapeHtml(e.message)}</div>`;
+  }
+}
+
+async function readCronOutput(id, filename) {
+  const panel = document.getElementById('cronOutputPanel');
+  panel.innerHTML += '<div class="typing-indicator"><span></span><span></span><span></span></div>';
+  try {
+    const resp = await apiRequest(`${API_BASE}/cron/${id}/outputs/${encodeURIComponent(filename)}`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    // 把加载指示器替换为内容块
+    const spinner = panel.querySelector('.typing-indicator');
+    const block = document.createElement('div');
+    block.className = 'list-item';
+    block.style.marginTop = '8px';
+    block.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <span class="mono-text" style="font-weight:600;">${escapeHtml(data.filename)}</span>
+        <button class="btn btn-ghost" onclick="this.closest('.list-item').remove()" style="font-size:0.72rem;">关闭</button>
+      </div>
+      <pre style="background:var(--bg-primary);border-radius:var(--radius);padding:12px;overflow-x:auto;font-size:0.78rem;color:var(--text-secondary);white-space:pre-wrap;max-height:320px;overflow-y:auto;">${escapeHtml(data.content || '')}</pre>`;
+    if (spinner) spinner.remove(); else panel.appendChild(block);
+  } catch (e) {
+    panel.innerHTML += `<div style="color:var(--red);font-size:0.8rem;">读取失败: ${escapeHtml(e.message)}</div>`;
+  }
+}
+
+async function pruneCronOutputs(id) {
+  if (!confirm('清理该任务的旧输出，仅保留最近 50 个？')) return;
+  try {
+    const resp = await apiRequest(`${API_BASE}/cron/${id}/outputs/prune?keep=50`, { method: 'POST' });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    toast(`已清理 ${data.removed || 0} 个旧输出`);
+    showCronOutputs(id);
+  } catch (e) {
+    toast('清理失败: ' + e.message, 'error');
+  }
 }
 
 // ── Stats ─────────────────────────────────────────────
 
-function loadStats() {
-  const localStats = {
-    conversations: JSON.parse(localStorage.getItem('devai_conversations') || '[]').length || 0,
-    memories: (JSON.parse(localStorage.getItem('devai_memories') || '[]').length || 0) + (JSON.parse(localStorage.getItem('devai_users') || '[]').length || 0),
-    skills: 7,
-    cronJobs: JSON.parse(localStorage.getItem('devai_cron') || '[]').length || 0,
-  };
+// ── 斜杠命令面板 ──────────────────────────────────────────────────
+// 聊天框输入 / 弹出命令列表，↑↓ 选择，Enter 执行。支持：
+//   /new 新对话  /clear 清空  /model 切模型  /skills 技能  /mode 审批模式
+const SLASH_COMMANDS = [
+  { cmd: '/new', desc: '新对话', icon: '➕', run: () => newChat() },
+  { cmd: '/clear', desc: '清空当前对话内容', icon: '🧹', run: () => { if (conversationId && confirm('清空当前对话？')) { document.getElementById('chatMessages').innerHTML = ''; } } },
+  { cmd: '/model', desc: '切换模型（回车后填模型名）', icon: '🤖', run: () => { const sel = document.getElementById('modelSelect'); if (sel) { sel.focus(); toast('请在顶部切换模型'); } } },
+  { cmd: '/skills', desc: '打开技能面板', icon: '🛠', run: () => switchPanel('skills') },
+  { cmd: '/mode', desc: '切换审批模式', icon: '🛡', run: () => { const sel = document.getElementById('approvalModeSelect'); if (sel) { sel.focus(); toast('请在顶部切换审批模式'); } } },
+  { cmd: '/files', desc: '打开工作区文件浏览器', icon: '📁', run: () => switchPanel('workspace') },
+  { cmd: '/stats', desc: '用量统计', icon: '📊', run: () => switchPanel('stats') },
+  { cmd: '/audit', desc: '审计日志', icon: '📜', run: () => switchPanel('audit') },
+];
+let slashIndex = 0;
+
+function handleSlashInput() {
+  const input = document.getElementById('chatInput');
+  const panel = document.getElementById('slashPanel');
+  if (!input || !panel) return;
+  const val = input.value;
+  if (!val.startsWith('/')) { panel.style.display = 'none'; return; }
+  // 只对纯命令行（首行以 / 开头）弹命令面板
+  const firstLine = val.split('\n')[0];
+  if (!firstLine.startsWith('/')) { panel.style.display = 'none'; return; }
+  const query = firstLine;
+  const matched = SLASH_COMMANDS.filter(c => c.cmd.startsWith(query.toLowerCase()) || (query.length === 1));
+  if (!matched.length) { panel.style.display = 'none'; return; }
+  panel.style.display = 'block';
+  slashIndex = 0;
+  panel.innerHTML = matched.map((c, i) => `
+    <div class="slash-item" data-idx="${i}" ${i === 0 ? 'style="background:var(--accent-soft);color:var(--accent);"' : ''}>
+      <span style="margin-right:6px;">${c.icon}</span>
+      <b style="font-family:var(--font-mono);margin-right:8px;">${c.cmd}</b>
+      <span style="color:var(--text-muted);font-size:0.75rem;">${escapeHtml(c.desc)}</span>
+    </div>`).join('');
+  panel.querySelectorAll('.slash-item').forEach(el => {
+    el.style.cssText = 'padding:8px 12px;cursor:pointer;display:flex;align-items:center;border-radius:6px;margin:2px 4px;';
+    el.onmouseenter = () => { el.style.background = 'var(--accent-soft)'; el.style.color = 'var(--accent)'; };
+    el.onmouseleave = () => { el.style.background = ''; el.style.color = ''; };
+    el.onclick = () => { runSlashCommand(matched[parseInt(el.dataset.idx)]); };
+  });
+}
+
+// 输入框的 keydown 需在 onkeydown 里额外处理 ↓/↑/Tab 选择命令
+document.addEventListener('keydown', (e) => {
+  const panel = document.getElementById('slashPanel');
+  if (!panel || panel.style.display !== 'block') return;
+  const items = panel.querySelectorAll('.slash-item');
+  if (!items.length) return;
+  if (e.key === 'ArrowDown' || e.key === 'Tab') {
+    e.preventDefault();
+    slashIndex = (slashIndex + 1) % items.length;
+    highlightSlash(items);
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    slashIndex = (slashIndex - 1 + items.length) % items.length;
+    highlightSlash(items);
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    const input = document.getElementById('chatInput');
+    if (input) {
+      const firstLine = input.value.split('\n')[0];
+      const matched = SLASH_COMMANDS.filter(c => c.cmd.startsWith(firstLine.toLowerCase()));
+      const target = matched[slashIndex] || matched[0];
+      if (target) runSlashCommand(target);
+    }
+  } else if (e.key === 'Escape') {
+    panel.style.display = 'none';
+  }
+});
+
+function highlightSlash(items) {
+  items.forEach((el, i) => {
+    el.style.background = i === slashIndex ? 'var(--accent-soft)' : '';
+    el.style.color = i === slashIndex ? 'var(--accent)' : '';
+  });
+}
+
+function runSlashCommand(cmd) {
+  if (!cmd) return;
+  document.getElementById('slashPanel').style.display = 'none';
+  const input = document.getElementById('chatInput');
+  if (input) {
+    // 移除命令行的首行，保留其余文本
+    const lines = input.value.split('\n');
+    lines.shift();
+    input.value = lines.join('\n');
+    input.style.height = 'auto';
+  }
+  cmd.run();
+}
+
+// ── 工作区文件浏览器 ────────────────────────────────────────────────
+let wsCurrentPath = '';  // 当前浏览目录（相对根）
+let wsCache = {};        // path -> {entries, loaded}
+
+function wsFileIcon(name) {
+  const ext = (name.split('.').pop() || '').toLowerCase();
+  if (['py'].includes(ext)) return '🐍';
+  if (['js','ts','jsx','tsx'].includes(ext)) return '🟨';
+  if (['json'].includes(ext)) return '⚙';
+  if (['html','css'].includes(ext)) return '🌐';
+  if (['md'].includes(ext)) return '📄';
+  if (['png','jpg','jpeg','gif','svg','ico'].includes(ext)) return '🖼';
+  if (['txt','log'].includes(ext)) return '📃';
+  if (['toml','yaml','yml','ini'].includes(ext)) return '🔧';
+  return '📄';
+}
+
+async function loadWorkspaceTree() {
+  const tree = document.getElementById('wsTree');
+  tree.innerHTML = '<div class="typing-indicator"><span></span><span></span><span></span></div> 加载中…';
+  try {
+    await wsLoadDir(wsCurrentPath, tree, true);
+  } catch (e) {
+    tree.innerHTML = `<div class="empty-state">加载失败: ${escapeHtml(e.message)}</div>`;
+  }
+}
+
+async function wsLoadDir(path, container, isRoot) {
+  const token = getAuthToken();
+  const resp = await fetch(`${API_BASE}/workspace/tree?path=${encodeURIComponent(path)}`, {
+    headers: token ? { 'Authorization': `Bearer ${token}` } : {},
+  });
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  const data = await resp.json();
+  wsCache[path] = data.entries || [];
+  wsCurrentPath = path;
+  renderWsTree(container, data.entries || [], path, isRoot);
+  document.getElementById('wsBreadcrumb').textContent = `根: ${data.root || ''}  ›  ${path || '/'}`;
+}
+
+function renderWsTree(container, entries, path, isRoot) {
+  container.innerHTML = '';
+  // 上级链接
+  if (!isRoot && path) {
+    const parent = path.split('/').slice(0, -1).join('/');
+    const up = document.createElement('div');
+    up.className = 'ws-item';
+    up.innerHTML = '📁 <b>..</b>（上级）';
+    up.style.cursor = 'pointer';
+    up.onclick = () => wsLoadDir(parent, container, parent === '');
+    container.appendChild(up);
+  }
+  entries.forEach(e => {
+    const item = document.createElement('div');
+    item.className = 'ws-item';
+    item.style.cssText = 'padding:3px 6px;border-radius:5px;cursor:pointer;display:flex;align-items:center;gap:6px;white-space:nowrap;';
+    item.title = e.path;
+    if (e.type === 'dir') {
+      item.innerHTML = `📁 <span style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(e.name)}</span>`;
+      item.onmouseenter = () => { item.style.background = 'var(--bg-hover)'; };
+      item.onmouseleave = () => { item.style.background = ''; };
+      item.onclick = () => wsLoadDir(e.path, container, false);
+    } else {
+      item.innerHTML = `${wsFileIcon(e.name)} <span style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(e.name)}</span> <span style="color:var(--text-muted);font-size:0.68rem;margin-left:auto;">${e.size_fmt || ''}</span>`;
+      item.onmouseenter = () => { item.style.background = 'var(--bg-hover)'; };
+      item.onmouseleave = () => { item.style.background = ''; };
+      item.onclick = () => wsOpenFile(e.path, e.name);
+    }
+    container.appendChild(item);
+  });
+}
+
+async function wsOpenFile(path, name) {
+  const box = document.getElementById('wsFile');
+  box.innerHTML = '<div class="typing-indicator"><span></span><span></span><span></span></div> 加载中…';
+  try {
+    const token = getAuthToken();
+    const resp = await fetch(`${API_BASE}/workspace/file?path=${encodeURIComponent(path)}`, {
+      headers: token ? { 'Authorization': `Bearer ${token}` } : {},
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    if (data.binary) {
+      box.innerHTML = `<div class="empty-state">二进制文件无法预览（${escapeHtml(name)}）</div>`;
+      return;
+    }
+    box.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <span style="font-weight:600;color:var(--accent);">${escapeHtml(name)}</span>
+        <span style="color:var(--text-muted);font-size:0.7rem;">${data.size ? (data.size/1024).toFixed(1)+' KB' : ''}${data.truncated ? ' · 已截断' : ''}</span>
+      </div>
+      <pre style="background:var(--bg-primary);border-radius:var(--radius);padding:12px;overflow:auto;font-size:0.75rem;white-space:pre-wrap;color:var(--text-secondary);max-height:70vh;">${escapeHtml(data.content || '')}</pre>`;
+  } catch (e) {
+    box.innerHTML = `<div class="empty-state">加载失败: ${escapeHtml(e.message)}</div>`;
+  }
+}
+
+function wsGoRoot() {
+  wsLoadDir('', document.getElementById('wsTree'), true);
+}
+
+function fmtTokens(n) {
+  n = n || 0;
+  if (n >= 1e6) return (n/1e6).toFixed(1) + 'M';
+  if (n >= 1e3) return (n/1e3).toFixed(1) + 'k';
+  return String(n);
+}
+
+async function loadStats() {
+  const token = getAuthToken();
+  const auth = token ? { 'Authorization': `Bearer ${token}` } : {};
+  // 并行拉：后端统计(含 token/模型分组) + 记忆/技能/cron/附件计数
+  let stats = {}, mem = 0, skill = 0, cron = 0, attach = 0;
+  try {
+    const [stRes, mRes, sRes, crRes, aRes] = await Promise.all([
+      fetch(`${API_BASE}/stats/`, { headers: auth }).then(r => r.ok ? r.json() : {}),
+      fetch(`${API_BASE}/memories/`, { headers: auth }).then(r => r.ok ? r.json() : {}),
+      fetch(`${API_BASE}/skills/`, { headers: auth }).then(r => r.ok ? r.json() : { skills: [] }),
+      fetch(`${API_BASE}/cron/`, { headers: auth }).then(r => r.ok ? r.json() : { jobs: [] }),
+      fetch(`${API_BASE}/chat/uploads`, { headers: auth }).then(r => r.ok ? r.json() : []),
+    ]);
+    stats = stRes;
+    const memArr = mRes.memory || mRes.entries || mRes.memory_entries || [];
+    mem = Array.isArray(memArr) ? memArr.length : 0;
+    skill = (sRes.skills || []).length;
+    cron = (crRes.jobs || crRes.items || []).length;
+    attach = (aRes || []).length;
+  } catch (e) { /* 保留默认 */ }
+
+  const totalSessions = stats.total_sessions || 0;
+  const totalMsgs = stats.total_messages || 0;
+  const inTok = stats.total_input_tokens || 0;
+  const outTok = stats.total_output_tokens || 0;
+  const cacheTok = stats.total_cache_read_tokens || 0;
+
+  // 按模型分布
+  const byModel = Object.entries(stats.sessions_by_model || {})
+    .sort((a,b) => b[1]-a[1]).slice(0,5)
+    .map(([m,c]) => `<span class="tool-tag">${escapeHtml(m)} <b>${c}</b></span>`).join(' ') || '<span class="meta-text">暂无</span>';
+
   document.getElementById('statsGrid').innerHTML = `
-    <div class="stat-card"><div class="stat-value">${localStats.conversations}</div><div class="stat-label">对话次数</div></div>
-    <div class="stat-card"><div class="stat-value">${localStats.memories}</div><div class="stat-label">记忆条目</div></div>
-    <div class="stat-card"><div class="stat-value">${localStats.skills}</div><div class="stat-label">已安装技能</div></div>
-    <div class="stat-card"><div class="stat-value">${localStats.cronJobs}</div><div class="stat-label">定时任务</div></div>
+    <div class="stat-card"><div class="stat-value">${totalSessions}</div><div class="stat-label">对话次数</div></div>
+    <div class="stat-card"><div class="stat-value">${fmtTokens(inTok)}</div><div class="stat-label">输入 token</div></div>
+    <div class="stat-card"><div class="stat-value">${fmtTokens(outTok)}</div><div class="stat-label">输出 token</div></div>
+    <div class="stat-card"><div class="stat-value">${fmtTokens(inTok+outTok)}</div><div class="stat-label">总 token</div></div>
+    <div class="stat-card"><div class="stat-value">${totalMsgs}</div><div class="stat-label">消息数</div></div>
+    <div class="stat-card"><div class="stat-value">${mem}</div><div class="stat-label">记忆条目</div></div>
+    <div class="stat-card"><div class="stat-value">${skill}</div><div class="stat-label">已安装技能</div></div>
+    <div class="stat-card"><div class="stat-value">${cron}</div><div class="stat-label">定时任务</div></div>
+    <div class="stat-card"><div class="stat-value">${attach}</div><div class="stat-label">附件</div></div>
   `;
+  // token 明细 + 缓存命中 + 模型分布
+  const detail = document.getElementById('statsDetail');
+  if (detail) {
+    detail.innerHTML = `
+      <div class="section-block" style="margin-top:16px;">
+        <div class="section-title">Token 消耗（近 ${stats.days || 30} 天）</div>
+        <div class="section-subtitle">缓存读取 ${fmtTokens(cacheTok)} token（命中可省重复计费）</div>
+        <div style="margin-top:10px;font-size:0.8rem;">
+          <span class="tool-tag">输入 ${fmtTokens(inTok)}</span>
+          <span class="tool-tag">输出 ${fmtTokens(outTok)}</span>
+          <span class="tool-tag">缓存读 ${fmtTokens(cacheTok)}</span>
+        </div>
+      </div>
+      <div class="section-block" style="margin-top:16px;">
+        <div class="section-title">按模型分布</div>
+        <div style="margin-top:10px;">${byModel}</div>
+      </div>
+    `;
+  }
+  // 学习闭环状态
+  document.getElementById('learningStatus').textContent = '🧠 学习闭环：对话后自动提炼记忆、创建技能（DEVAI_LEARNING_ENABLED 控制，默认开启，每 5 次对话复盘一次）';
+}
+
+// ── 一键备份 ──────────────────────────────────────────────
+
+async function backupAll(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = '打包中…'; }
+  try {
+    const resp = await apiRequest(`${API_BASE}/backup`, {
+      method: 'POST',
+    });
+    if (!resp.ok) throw new Error(`备份失败 HTTP ${resp.status}`);
+    const blob = await resp.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    const cd = resp.headers.get('Content-Disposition') || '';
+    const m = cd.match(/filename="(.+)"/);
+    a.download = m ? m[1] : `devai_backup_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'_')}.zip`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(a.href);
+    toast(`备份完成（${(blob.size/1024).toFixed(1)} KB）`);
+  } catch (e) {
+    toast('备份失败: ' + e.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '⬇ 一键备份 (zip)'; }
+  }
+}
+
+// ── 附件管理 ──────────────────────────────────────────────
+
+async function toggleAttachments() {
+  const box = document.getElementById('attachList');
+  box.style.display = box.style.display === 'none' ? 'block' : 'none';
+  if (box.style.display === 'block') await loadAttachments();
+}
+
+async function loadAttachments() {
+  const box = document.getElementById('attachList');
+  const token = getAuthToken();
+  const auth = token ? { 'Authorization': `Bearer ${token}` } : {};
+  try {
+    const resp = await fetch(`${API_BASE}/chat/uploads`, { headers: auth });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const items = await resp.json();
+    if (!items.length) {
+      box.innerHTML = '<div style="font-size:0.8rem;color:var(--text-muted);padding:8px 0;">暂无附件</div>';
+      return;
+    }
+    // 统计条：数量 + 总大小 + 批量清理
+    const totalSize = items.reduce((s, f) => s + (f.size || 0), 0);
+    const imgCount = items.filter(f => /\.(png|jpe?g|gif|webp|bmp)$/i.test(f.file_id)).length;
+    box.innerHTML = `
+      <div style="display:flex;align-items:center;gap:10px;padding:8px 10px;background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--radius);margin-bottom:10px;font-size:0.78rem;">
+        <span style="color:var(--accent);font-weight:600;">${items.length}</span> 个附件
+        <span style="color:var(--text-muted);">· 共 ${fmtSize(totalSize)}</span>
+        <span style="color:var(--text-muted);">· ${imgCount} 个图片</span>
+        <button class="btn btn-ghost" style="margin-left:auto;padding:3px 10px;font-size:0.72rem;color:var(--red);" onclick="clearAllAttachments()">🧹 全部清理</button>
+      </div>`;
+    const list = document.createElement('div');
+    items.forEach((f, i) => {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius);margin-bottom:8px;font-size:0.8rem;';
+      const ext = (f.file_id.split('.').pop() || 'file').toLowerCase();
+      const isImg = /^(png|jpe?g|gif|webp|bmp)$/.test(ext);
+      // 图片附件：缩略图（fetch 带 token 拉 Blob → objectURL，img 标签无法带 header）
+      const thumb = isImg
+        ? `<img data-img-id="${escapeHtml(f.file_id)}" style="width:36px;height:36px;object-fit:cover;border-radius:4px;cursor:pointer;flex-shrink:0;background:var(--bg-primary);"
+             title="点击查看大图" onclick="previewAttachment('${escapeHtml(f.file_id)}')">`
+        : `<span style="background:var(--accent-soft);color:var(--accent);border-radius:6px;padding:2px 8px;flex-shrink:0;font-size:0.7rem;">${escapeHtml(ext)}</span>`;
+      row.innerHTML = `${thumb}
+        <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(f.file_id)}">${escapeHtml(f.file_id)}</span>
+        <span style="color:var(--text-muted);flex-shrink:0;">${fmtSize(f.size)}</span>
+        <button class="btn btn-ghost" style="padding:4px 10px;font-size:0.75rem;color:var(--red);flex-shrink:0;" onclick="deleteAttachment('${escapeHtml(f.file_id)}')">删除</button>`;
+      list.appendChild(row);
+      if (isImg) {
+        const imgEl = row.querySelector(`img[data-img-id="${CSS.escape(f.file_id)}"]`);
+        loadAttachmentThumb(f.file_id, imgEl);
+      }
+    });
+    box.appendChild(list);
+  } catch (e) {
+    box.innerHTML = `<div style="font-size:0.8rem;color:var(--red);">附件加载失败: ${e.message}</div>`;
+  }
+}
+
+// 图片附件：加载缩略图（fetch Blob + objectURL）
+async function loadAttachmentThumb(fileId, imgEl) {
+  if (!imgEl) return;
+  try {
+    const token = getAuthToken();
+    const resp = await fetch(`${API_BASE}/chat/uploads/${encodeURIComponent(fileId)}/image`, {
+      headers: token ? { 'Authorization': `Bearer ${token}` } : {},
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const blob = await resp.blob();
+    imgEl.src = URL.createObjectURL(blob);
+  } catch (e) { /* 缩略图失败忽略 */ }
+}
+
+// 弹大图预览（模态）
+function previewAttachment(fileId) {
+  const token = getAuthToken();
+  fetch(`${API_BASE}/chat/uploads/${encodeURIComponent(fileId)}/image`, {
+    headers: token ? { 'Authorization': `Bearer ${token}` } : {},
+  })
+    .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.blob(); })
+    .then(blob => {
+      const url = URL.createObjectURL(blob);
+      const overlay = document.createElement('div');
+      overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:200;display:flex;align-items:center;justify-content:center;cursor:zoom-out;';
+      const img = document.createElement('img');
+      img.src = url;
+      img.style.cssText = 'max-width:90vw;max-height:90vh;border-radius:8px;';
+      overlay.appendChild(img);
+      overlay.onclick = () => { overlay.remove(); URL.revokeObjectURL(url); };
+      document.body.appendChild(overlay);
+    })
+    .catch(e => toast('预览失败: ' + e.message, 'error'));
+}
+
+// 批量清理所有附件（带确认）
+async function clearAllAttachments() {
+  const token = getAuthToken();
+  const auth = token ? { 'Authorization': `Bearer ${token}` } : {};
+  if (!confirm('确定删除所有附件？此操作不可恢复。')) return;
+  try {
+    const resp = await fetch(`${API_BASE}/chat/uploads`, { headers: auth });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const items = await resp.json();
+    let deleted = 0;
+    for (const f of items) {
+      try {
+        await fetch(`${API_BASE}/chat/uploads/${encodeURIComponent(f.file_id)}`, { method: 'DELETE', headers: auth });
+        deleted++;
+      } catch (e) { /* 单个失败继续 */ }
+    }
+    toast(`已清理 ${deleted} 个附件`);
+    loadAttachments();
+  } catch (e) {
+    toast('清理失败: ' + e.message, 'error');
+  }
+}
+
+async function deleteAttachment(fileId) {
+  if (!confirm(`删除附件 ${fileId}？`)) return;
+  const token = getAuthToken();
+  const auth = token ? { 'Authorization': `Bearer ${token}` } : {};
+  try {
+    const resp = await fetch(`${API_BASE}/chat/uploads/${encodeURIComponent(fileId)}`, {
+      method: 'DELETE', headers: auth,
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    toast('附件已删除');
+    loadAttachments();
+  } catch (e) {
+    toast('删除失败: ' + e.message, 'error');
+  }
+}
+
+// ── 审计日志面板 ────────────────────────────────────
+
+let auditToolsLoaded = false;
+
+async function loadAudit() {
+  const token = getAuthToken();
+  const auth = token ? { 'Authorization': `Bearer ${token}` } : {};
+  const tool = document.getElementById('auditToolFilter').value;
+  const outcome = document.getElementById('auditOutcomeFilter').value;
+  const qs = new URLSearchParams({ limit: '60', offset: '0' });
+  if (tool) qs.set('tool', tool);
+  if (outcome) qs.set('outcome', outcome);
+  try {
+    const [listResp, statsResp] = await Promise.all([
+      fetch(`${API_BASE}/audit/?${qs}`, { headers: auth }),
+      fetch(`${API_BASE}/audit/stats`, { headers: auth }),
+    ]);
+    const data = await listResp.json();
+    const stats = await statsResp.json();
+    renderAudit(data.records || [], stats);
+    if (!auditToolsLoaded) {
+      const sel = document.getElementById('auditToolFilter');
+      const tools = (stats.top_tools || []).map(t => t[0]);
+      tools.forEach(t => {
+        const opt = document.createElement('option');
+        opt.value = t; opt.textContent = t;
+        sel.appendChild(opt);
+      });
+      auditToolsLoaded = true;
+    }
+  } catch (e) {
+    document.getElementById('auditList').innerHTML = '<div class="empty-state">审计加载失败</div>';
+  }
+}
+
+function auditOutcomeBadge(outcome) {
+  if (outcome === 'denied') return '<span class="badge-pill badge-danger">❌ 已拒绝</span>';
+  if (outcome === 'error') return '<span class="badge-pill badge-danger">⚠️ 出错</span>';
+  return '<span class="badge-pill badge-success">✅ 成功</span>';
+}
+
+function renderAudit(records, stats) {
+  const total = stats.total || 0;
+  document.getElementById('auditStats').textContent = `共 ${total} 条记录 · 最近 ${stats.sample_count || 0} 条统计：` +
+    Object.entries(stats.by_outcome || {}).map(([k,v]) => `${k}:${v}`).join(' ');
+  // 总记录为 0 时禁用筛选下拉（没有可筛内容）；仅过滤后为空则保留可用（用户可切回全部）
+  const toolSel = document.getElementById('auditToolFilter');
+  const outcomeSel = document.getElementById('auditOutcomeFilter');
+  if (toolSel) toolSel.disabled = total === 0;
+  if (outcomeSel) outcomeSel.disabled = total === 0;
+  // 审批/拒绝聚合视图：被拒操作按工具统计，点击该工具过滤
+  const deniedAgg = document.getElementById('auditDeniedAgg');
+  if (deniedAgg) {
+    const deniedByTool = {};
+    records.forEach(r => {
+      if (r.outcome === 'denied' || r.outcome === 'error') {
+        deniedByTool[r.tool] = (deniedByTool[r.tool] || 0) + 1;
+      }
+    });
+    const deniedEntries = Object.entries(deniedByTool).sort((a,b) => b[1]-a[1]);
+    if (deniedEntries.length) {
+      deniedAgg.style.display = 'block';
+      deniedAgg.innerHTML = `
+        <div style="background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px;">
+          <div class="section-title" style="font-size:0.85rem;">🚫 被拒/出错操作（${deniedEntries.reduce((s,e)=>s+e[1],0)} 次）</div>
+          <div class="section-subtitle" style="font-size:0.72rem;">点击工具名过滤到对应记录</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">
+            ${deniedEntries.map(([tool, cnt]) => `
+              <span class="tool-tag" style="cursor:pointer;background:var(--accent-soft);" onclick="filterAuditTool('${escapeHtml(tool)}')"
+                    title="点击过滤该工具">
+                ${escapeHtml(tool)} <b style="color:var(--red);">${cnt}</b>
+              </span>`).join('')}
+          </div>
+        </div>`;
+    } else {
+      deniedAgg.style.display = 'none';
+    }
+  }
+  const list = document.getElementById('auditList');
+  if (!records.length) {
+    list.innerHTML = '<div class="empty-state">暂无审计记录。让 agent 调用工具后这里会出现。</div>';
+    return;
+  }
+  list.innerHTML = records.map(r => `
+    <div class="list-item" style="font-size:0.8rem;cursor:pointer;" onclick="loadAuditDetail('${r.id}')" title="点击查看完整详情">
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;">
+        <span class="mono-text" style="color:var(--accent);font-weight:600;">${escapeHtml(r.tool)}</span>
+        ${auditOutcomeBadge(r.outcome)}
+      </div>
+      <div class="meta-text" style="margin-top:4px;">${escapeHtml((r.ts||'').replace('T',' ').slice(0,19))} · ${escapeHtml(r.user_id||'')} · ${(r.duration_ms||0)}ms · <span style="color:var(--accent);">详情 →</span></div>
+      <div class="mono-text" style="margin-top:6px;color:var(--text-secondary);white-space:pre-wrap;word-break:break-all;">${escapeHtml(JSON.stringify(r.args||{}).slice(0,300))}</div>
+      ${r.reasoning ? `<div class="meta-text" style="margin-top:4px;font-style:italic;">💭 ${escapeHtml(r.reasoning)}</div>` : ''}
+    </div>`).join('');
+}
+
+// 点击被拒聚合工具标签 → 过滤到该工具
+function filterAuditTool(tool) {
+  const sel = document.getElementById('auditToolFilter');
+  const outcomeSel = document.getElementById('auditOutcomeFilter');
+  if (sel) {
+    // 动态补选项（若不在列表）
+    if (![...sel.options].some(o => o.value === tool)) {
+      const opt = document.createElement('option');
+      opt.value = tool; opt.textContent = tool; sel.appendChild(opt);
+    }
+    sel.value = tool;
+  }
+  if (outcomeSel) outcomeSel.value = 'denied';
+  loadAudit();
+  toast(`已过滤: ${tool}（被拒/出错）`);
+}
+
+// 审计详情弹窗
+async function loadAuditDetail(id) {
+  const token = getAuthToken();
+  const auth = token ? { 'Authorization': `Bearer ${token}` } : {};
+  const overlay = document.createElement('div');
+  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:999;display:flex;align-items:center;justify-content:center;padding:20px;';
+  overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
+  overlay.innerHTML = '<div style="background:var(--bg-panel);border-radius:12px;max-width:720px;width:100%;max-height:80vh;overflow-y:auto;padding:24px;box-shadow:var(--shadow-lg);"><div class="typing-indicator"><span></span><span></span><span></span></div> 加载详情…</div>';
+  document.body.appendChild(overlay);
+  try {
+    const resp = await fetch(`${API_BASE}/audit/${id}`, { headers: auth });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const r = await resp.json();
+    overlay.firstElementChild.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+        <div>
+          <h3 style="font-family:var(--font-mono);color:var(--accent);font-size:1.1rem;margin:0;">${escapeHtml(r.tool)}</h3>
+          <div class="meta-text" style="margin-top:4px;">${auditOutcomeBadge(r.outcome)} ${escapeHtml((r.ts||'').replace('T',' ').slice(0,19))} · ${escapeHtml(r.user_id||'')} · ${r.duration_ms||0}ms</div>
+        </div>
+        <button class="btn btn-ghost" onclick="this.closest('div').parentElement.remove()" style="font-size:0.8rem;">关闭</button>
+      </div>
+      <div class="section-title" style="font-size:0.85rem;">参数</div>
+      <pre style="background:var(--bg-primary);border-radius:var(--radius);padding:12px;font-size:0.8rem;color:var(--text-secondary);white-space:pre-wrap;word-break:break-all;max-height:220px;overflow-y:auto;">${escapeHtml(JSON.stringify(r.args||{}, null, 2))}</pre>
+      <div class="section-title" style="font-size:0.85rem;margin-top:12px;">结果</div>
+      <pre style="background:var(--bg-primary);border-radius:var(--radius);padding:12px;font-size:0.8rem;color:var(--text-secondary);white-space:pre-wrap;word-break:break-all;max-height:220px;overflow-y:auto;">${escapeHtml(r.result !== undefined ? String(r.result) : '(无)')}</pre>
+      ${r.reasoning ? `<div class="section-title" style="font-size:0.85rem;margin-top:12px;">💭 推理</div><pre style="background:var(--bg-primary);border-radius:var(--radius);padding:12px;font-size:0.8rem;color:var(--text-secondary);white-space:pre-wrap;max-height:160px;overflow-y:auto;">${escapeHtml(r.reasoning)}</pre>` : ''}
+    `;
+  } catch (e) {
+    overlay.firstElementChild.innerHTML = `<div style="color:var(--red);font-size:0.85rem;">加载详情失败: ${escapeHtml(e.message)}</div>`;
+  }
+}
+
+// ── 事件守护面板 ────────────────────────────────────
+
+let guardianCheckTypes = [];
+
+async function loadGuardianRules() {
+  const token = getAuthToken();
+  const auth = token ? { 'Authorization': `Bearer ${token}` } : {};
+  try {
+    const resp = await fetch(`${API_BASE}/guardian/`, { headers: auth });
+    const data = await resp.json();
+    renderGuardianRules(data.rules || [], data.status || {});
+    const badge = document.getElementById('guardianAlertCount');
+    if (badge) badge.style.display = 'none';
+  } catch (e) { /* ignore */ }
+}
+
+async function loadGuardianCheckTypes() {
+  const token = getAuthToken();
+  const auth = token ? { 'Authorization': `Bearer ${token}` } : {};
+  try {
+    const resp = await fetch(`${API_BASE}/guardian/check-types`, { headers: auth });
+    const data = await resp.json();
+    guardianCheckTypes = data.check_types || [];
+    const sel = document.getElementById('guardianCheckType');
+    sel.innerHTML = guardianCheckTypes.map(c => `<option value="${c.type}">${escapeHtml(c.type)} — ${escapeHtml(c.description)}</option>`).join('');
+    renderGuardianParams();
+  } catch (e) { /* ignore */ }
+}
+
+function showCreateGuardian() {
+  document.getElementById('guardianCreateForm').style.display = 'block';
+  loadGuardianCheckTypes();
+}
+
+function renderGuardianParams() {
+  const type = document.getElementById('guardianCheckType').value;
+  const ct = guardianCheckTypes.find(c => c.type === type);
+  const box = document.getElementById('guardianParams');
+  if (!ct) { box.innerHTML = ''; return; }
+  box.innerHTML = (ct.params || []).map(p => `
+    <input id="gp_${p.key}" class="form-control" style="margin-bottom:10px;" placeholder="${escapeHtml(p.key)} (${escapeHtml(p.default ?? '')})">
+  `).join('') + `
+    <input id="gp_cooldown" class="form-control" style="margin-bottom:10px;" placeholder="冷却时间（分钟，默认 30）" value="30">
+  `;
+}
+
+async function createGuardian() {
+  const name = document.getElementById('guardianName').value.trim();
+  const type = document.getElementById('guardianCheckType').value;
+  if (!name || !type) { toast('规则名和类型必填', 'error'); return; }
+  const ct = guardianCheckTypes.find(c => c.type === type);
+  const params = {};
+  (ct.params || []).forEach(p => {
+    const v = document.getElementById(`gp_${p.key}`).value;
+    if (p.type === 'number') params[p.key] = parseFloat(v) || (p.default || 0);
+    else params[p.key] = v || p.default || '';
+  });
+  const cooldown = parseInt(document.getElementById('gp_cooldown').value) || 30;
+  const token = getAuthToken();
+  const auth = token ? { 'Authorization': `Bearer ${token}` } : {};
+  try {
+    const resp = await fetch(`${API_BASE}/guardian/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...auth },
+      body: JSON.stringify({ name, check_type: type, params, cooldown_minutes: cooldown }),
+    });
+    if (!resp.ok) throw new Error((await resp.json().catch(()=>{})).detail || `HTTP ${resp.status}`);
+    toast(`守护规则「${name}」已创建`);
+    document.getElementById('guardianCreateForm').style.display = 'none';
+    document.getElementById('guardianName').value = '';
+    loadGuardianRules();
+  } catch (e) { toast('创建失败: ' + e.message, 'error'); }
+}
+
+function renderGuardianRules(rules, status) {
+  document.getElementById('guardianStatus').textContent =
+    `监控${status.running ? '运行中' : '已停止'} · ${status.rule_count || 0} 条规则（${status.enabled_rules || 0} 条启用）· 每 60 秒检查`;
+  const box = document.getElementById('guardianRules');
+  if (!rules.length) {
+    box.innerHTML = '<div class="empty-state">暂无守护规则。点击"+ 新建规则"创建第一条。</div>';
+    return;
+  }
+  box.innerHTML = rules.map(r => `
+    <div class="list-item" style="font-size:0.82rem;margin-bottom:10px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+        <div style="font-weight:600;">${escapeHtml(r.name)} ${r.enabled ? '' : '<span class="meta-text" style="font-size:0.7rem;">(已停用)</span>'}</div>
+        <div class="filter-bar">
+          <button class="btn btn-ghost" style="padding:4px 10px;font-size:0.75rem;" onclick="manualGuardianCheck('${r.id}')">测试</button>
+          <button class="btn btn-ghost" style="padding:4px 10px;font-size:0.75rem;" onclick="toggleGuardianRule('${r.id}', ${r.enabled ? 'false' : 'true'})">${r.enabled ? '停用' : '启用'}</button>
+          <button class="btn btn-ghost" style="padding:4px 10px;font-size:0.75rem;color:var(--red);" onclick="deleteGuardianRule('${r.id}')">删除</button>
+        </div>
+      </div>
+      <div class="mono-text" style="color:var(--text-muted);margin-top:4px;">
+        ${escapeHtml(r.check_type)} · ${escapeHtml(JSON.stringify(r.params||{}))} · 冷却 ${r.cooldown_minutes || 30} 分钟
+      </div>
+    </div>`).join('');
+}
+
+async function toggleGuardianRule(id, enabled) {
+  const token = getAuthToken();
+  const auth = token ? { 'Authorization': `Bearer ${token}` } : {};
+  try {
+    await fetch(`${API_BASE}/guardian/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...auth },
+      body: JSON.stringify({ enabled }),
+    });
+    loadGuardianRules();
+  } catch (e) { toast('操作失败', 'error'); }
+}
+
+async function deleteGuardianRule(id) {
+  if (!confirm('删除这条守护规则？')) return;
+  const token = getAuthToken();
+  const auth = token ? { 'Authorization': `Bearer ${token}` } : {};
+  try {
+    await fetch(`${API_BASE}/guardian/${id}`, { method: 'DELETE', headers: auth });
+    toast('规则已删除');
+    loadGuardianRules();
+  } catch (e) { toast('删除失败', 'error'); }
+}
+
+async function manualGuardianCheck(id) {
+  const token = getAuthToken();
+  const auth = token ? { 'Authorization': `Bearer ${token}` } : {};
+  try {
+    const resp = await fetch(`${API_BASE}/guardian/${id}/check`, { method: 'POST', headers: auth });
+    const r = await resp.json();
+    toast(r.message || (r.triggered ? '条件满足！' : '条件未触发'));
+    loadGuardianAlerts();
+  } catch (e) { toast('检查失败: ' + e.message, 'error'); }
+}
+
+async function loadGuardianAlerts() {
+  const token = getAuthToken();
+  const auth = token ? { 'Authorization': `Bearer ${token}` } : {};
+  try {
+    const resp = await fetch(`${API_BASE}/guardian/alerts?limit=20`, { headers: auth });
+    const data = await resp.json();
+    const alerts = data.alerts || [];
+    const badge = document.getElementById('guardianAlertCount');
+    if (badge) {
+      badge.textContent = alerts.length;
+      badge.style.display = alerts.length ? 'inline-flex' : 'none';
+    }
+    const box = document.getElementById('guardianAlerts');
+    box.innerHTML = alerts.length
+      ? alerts.map(a => `
+          <div class="list-item" style="padding:10px 14px;margin-bottom:8px;font-size:0.78rem;">
+            <span style="color:var(--red);">🚨</span> <b>${escapeHtml(a.rule_name||'')}</b>
+            <span class="meta-text" style="margin-left:8px;">${escapeHtml((a.ts||'').replace('T',' ').slice(0,19))}</span>
+            <div style="color:var(--text-secondary);margin-top:3px;">${escapeHtml(a.message||'')}</div>
+          </div>`).join('')
+      : '<div class="empty-state">暂无触发记录</div>';
+  } catch (e) { /* ignore */ }
+}
+
+// ── 风险预算面板 ────────────────────────────────────
+
+async function loadBudget() {
+  const token = getAuthToken();
+  const auth = token ? { 'Authorization': `Bearer ${token}` } : {};
+  try {
+    const [statusResp, toolsResp] = await Promise.all([
+      fetch(`${API_BASE}/budget/`, { headers: auth }),
+      fetch(`${API_BASE}/budget/tools`, { headers: auth }),
+    ]);
+    const status = await statusResp.json();
+    const tools = await toolsResp.json();
+    renderBudget(status, tools);
+  } catch (e) {
+    document.getElementById('budgetStatus').innerHTML = '<div style="color:var(--text-muted);">预算加载失败</div>';
+  }
+}
+
+function renderBudget(status, tools) {
+  const limit = status.limit || 10;
+  const spent = status.spent || 0;
+  const pct = limit > 0 ? Math.min(100, Math.round(spent / limit * 100)) : 100;
+  const color = pct >= 100 ? 'var(--red)' : pct >= 70 ? 'var(--amber,#f5a623)' : 'var(--accent)';
+  // 今日未消耗预算时禁用"重置"（没有可清零的），并给 tooltip 说明
+  const resetBtn = document.getElementById('budgetResetBtn');
+  if (resetBtn) {
+    resetBtn.disabled = spent === 0;
+    resetBtn.title = spent === 0 ? '今日尚未消耗预算，无需重置' : '清零今日已用预算点数';
+  }
+  document.getElementById('budgetStatus').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+      <div>
+        <div style="font-size:1.5rem;font-weight:700;">${spent}<span style="font-size:0.9rem;color:var(--text-muted);"> / ${limit}</span></div>
+        <div style="color:var(--text-muted);font-size:0.78rem;">今日已消耗预算点数（每日自动重置）</div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-size:1.2rem;font-weight:600;color:${status.exhausted ? 'var(--red)' : 'var(--green,#22c55e)'};">${status.exhausted ? '已透支' : `剩余 ${status.remaining}`}</div>
+        <div style="color:var(--text-muted);font-size:0.78rem;">中风险操作消耗预算 · 透支后需确认</div>
+      </div>
+    </div>
+    <div style="height:8px;background:var(--bg-primary);border-radius:4px;margin-top:16px;overflow:hidden;">
+      <div style="height:100%;width:${pct}%;background:${color};border-radius:4px;transition:width .3s;"></div>
+    </div>
+    <div style="color:var(--text-muted);font-size:0.75rem;margin-top:8px;">当日 ${status.date || ''}</div>
+  `;
+
+  const toolBox = document.getElementById('budgetTools');
+  const groups = [
+    ['low', '自动执行', tools.low || [], 'var(--green,#22c55e)'],
+    ['medium', '消耗预算', tools.medium || [], 'var(--amber)'],
+    ['high', '必须确认', tools.high || [], 'var(--red)'],
+  ];
+  toolBox.innerHTML = groups.map(([cls, label, list, color]) => `
+    <div class="panel-card" style="padding:16px;">
+      <div style="font-weight:600;font-size:0.85rem;color:${color};margin-bottom:10px;">${label}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;">
+        ${list.map(t => `<span class="tool-tag">${escapeHtml(t)}</span>`).join('')}
+      </div>
+    </div>`).join('');
+}
+
+async function resetBudget() {
+  const token = getAuthToken();
+  const auth = token ? { 'Authorization': `Bearer ${token}` } : {};
+  try {
+    await fetch(`${API_BASE}/budget/reset`, { method: 'POST', headers: auth });
+    toast('预算已重置');
+    loadBudget();
+  } catch (e) { toast('重置失败', 'error'); }
+}
+
+// ── 设置面板 ────────────────────────────────────────
+
+const GROUP_LABELS = { llm: 'LLM 模型', vision: '视觉模型（图片理解）', search: 'Web 搜索', behavior: '行为开关' };
+
+let settingsCache = null;
+
+async function loadSettings() {
+  const token = getAuthToken();
+  const auth = token ? { 'Authorization': `Bearer ${token}` } : {};
+  try {
+    const resp = await fetch(`${API_BASE}/settings/`, { headers: auth });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    settingsCache = data;
+    renderSettings(data);
+  } catch (e) {
+    document.getElementById('settingsGroups').innerHTML = `<div class="empty-state">设置加载失败: ${escapeHtml(e.message)}</div>`;
+  }
+}
+
+// 渲染单个设置字段：select / number / text，secret 用 password
+function settingsFieldHtml(s) {
+  const id = `set_${s.key}`;
+  if (s.type === 'select' && Array.isArray(s.options) && s.options.length) {
+    const opts = s.options.map((o, i) => {
+      const sel = String(s.value || '') === String(o) ? ' selected' : '';
+      return `<option value="${escapeHtml(String(o))}"${sel}>${escapeHtml(s.option_labels?.[i] ?? o)}</option>`;
+    }).join('');
+    return `<select id="${id}" class="form-control">${opts}</select>`;
+  }
+  const isSecret = !!s.secret;
+  const type = s.type === 'number' ? 'number' : (isSecret ? 'password' : 'text');
+  let ph = isSecret ? '留空不修改，输入新值覆盖' : (s.has_value ? '当前值已设置，可修改' : '未设置');
+  if (s.placeholder) ph = s.placeholder;
+  return `<input id="${id}" class="form-control" type="${type}" value="${escapeHtml(s.value || '')}" placeholder="${ph}">`;
+}
+
+function renderSettings(data) {
+  const box = document.getElementById('settingsGroups');
+  document.getElementById('settingsPath').textContent = `配置文件：${data.env_path || ''}`;
+  box.innerHTML = Object.entries(data.groups || {}).map(([group, items]) => `
+    <div class="panel-card">
+      <div class="section-title">${escapeHtml(GROUP_LABELS[group] || group)}</div>
+      <div style="display:flex;flex-direction:column;gap:12px;margin-top:12px;">
+        ${items.map(s => `
+          <div>
+            <label style="display:block;font-size:0.75rem;color:var(--text-muted);margin-bottom:4px;" for="set_${s.key}">
+              ${escapeHtml(s.label)}${s.has_value && s.secret ? ' <span style="color:var(--green,#22c55e);">✓ 已配置</span>' : ''}
+            </label>
+            ${settingsFieldHtml(s)}
+          </div>`).join('')}
+      </div>
+    </div>`).join('');
+}
+
+async function saveSettings() {
+  const values = {};
+  for (const s of (settingsCache?.settings || [])) {
+    const el = document.getElementById(`set_${s.key}`);
+    if (!el) continue;
+    // 密钥字段：值仍是脱敏的"sk-•••123"形式，说明用户没改，跳过
+    const v = el.value.trim();
+    if (s.secret && s.value && v === s.value) continue; // 未修改密钥
+    values[s.key] = v;
+  }
+  if (!Object.keys(values).length) { toast('没有需要保存的更改', 'info'); return; }
+
+  const token = getAuthToken();
+  const auth = token ? { 'Authorization': `Bearer ${token}` } : {};
+  try {
+    const resp = await fetch(`${API_BASE}/settings/`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...auth },
+      body: JSON.stringify({ values }),
+    });
+    if (!resp.ok) throw new Error((await resp.json().catch(()=>{})).detail || `HTTP ${resp.status}`);
+    toast('配置已保存，部分设置需重启生效');
+    loadSettings();
+  } catch (e) { toast('保存失败: ' + e.message, 'error'); }
+}
+
+const CONNECTION_TEST_LABEL = { llm: 'LLM 连接', vision: '视觉模型', search: '搜索服务' };
+
+async function testConnection(kind) {
+  const box = document.getElementById('settingsTestResult');
+  box.style.display = 'block';
+  box.innerHTML = `<div class="typing-indicator"><span></span><span></span><span></span></div> 测试 ${CONNECTION_TEST_LABEL[kind] || kind}…`;
+  try {
+    const resp = await apiRequest(`${API_BASE}/settings/test`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind }),
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    box.innerHTML = `
+      <div style="display:flex;align-items:center;gap:8px;font-size:0.85rem;">
+        ${data.success
+          ? '<span class="badge-pill badge-success">✅ 正常</span>'
+          : '<span class="badge-pill badge-danger">❌ 异常</span>'}
+        <span>${escapeHtml(data.message || '')}</span>
+        <button class="btn btn-ghost" onclick="hidePanel('settingsTestResult')" style="margin-left:auto;font-size:0.72rem;">关闭</button>
+      </div>`;
+  } catch (e) {
+    box.innerHTML = `<div style="color:var(--red);font-size:0.8rem;">测试失败: ${escapeHtml(e.message)}</div>`;
+  }
 }
 
 // ── Init ──────────────────────────────────────────────
@@ -1860,18 +5049,66 @@ async function init() {
     input.style.height = Math.min(input.scrollHeight, 160) + 'px';
   });
 
-  // Pre-load skills sidebar count
-  document.getElementById('skillsCount').textContent = '7';
-
-  // Restore memories from localStorage for display
-  const memories = JSON.parse(localStorage.getItem('devai_memories') || '[]');
-  const users = JSON.parse(localStorage.getItem('devai_users') || '[]');
-  document.getElementById('memoryCount').textContent = memories.length + users.length;
-
-  // 初始化主题 + 自动登录 + 加载会话历史
+  // 初始化主题 + 模型切换器 + 审批模式切换器 + 加载会话历史
   initTheme();
-  await autoLoginIfNeeded();
+  initModelSelect();
+  initApprovalModeSelect();
   loadConversations();
+
+  // 加载侧边栏徽章的真实计数 + 健康状态
+  refreshSidebarCounts();
+  updateHealthStatus();
+  setInterval(updateHealthStatus, 15000);  // 每 15s 检查一次后端存活
+}
+
+// 侧边栏徽章真实计数（技能/记忆/知识库），替代硬编码占位
+async function refreshSidebarCounts() {
+  const token = getAuthToken();
+  const auth = token ? { 'Authorization': `Bearer ${token}` } : {};
+  try {
+    const [skillsR, memoriesR, knowledgeR] = await Promise.all([
+      fetch(`${API_BASE}/skills/`, { headers: auth }).catch(() => null),
+      fetch(`${API_BASE}/memories/dashboard`, { headers: auth }).catch(() => null),
+      fetch(`${API_BASE}/knowledge/`, { headers: auth }).catch(() => null),
+    ]);
+    if (skillsR && skillsR.ok) {
+      const s = await skillsR.json();
+      const list = s.skills || s.items || [];
+      const el = document.getElementById('skillsCount');
+      if (el) el.textContent = list.length || '0';
+    }
+    if (memoriesR && memoriesR.ok) {
+      const m = await memoriesR.json();
+      const mem = m.memory || m.entries || [];
+      const usr = m.user || m.user_entries || [];
+      const el = document.getElementById('memoryCount');
+      if (el) el.textContent = (mem.length + usr.length) || '0';
+    }
+    if (knowledgeR && knowledgeR.ok) {
+      const k = await knowledgeR.json();
+      const docs = k.documents || k.items || [];
+      const el = document.getElementById('knowledgeCount');
+      if (el) el.textContent = docs.length || '0';
+    }
+  } catch (e) { /* 未登录时静默，登录后 refreshAfterAuth 会刷新 */ }
+}
+
+// 后端存活健康检查 —— 驱动 header 的连接状态点
+async function updateHealthStatus() {
+  const dot = document.querySelector('.status-dot');
+  const txt = document.getElementById('statusText');
+  if (!dot || !txt) return;
+  try {
+    const resp = await fetch('/api/health', { cache: 'no-store' });
+    const ok = resp.ok;
+    dot.style.background = ok ? 'var(--accent)' : 'var(--red)';
+    dot.style.boxShadow = ok ? '0 0 6px var(--accent-glow)' : '0 0 6px var(--red)';
+    txt.textContent = ok ? '已连接' : '服务离线';
+  } catch (e) {
+    dot.style.background = 'var(--red)';
+    dot.style.boxShadow = '0 0 6px var(--red)';
+    txt.textContent = '服务离线';
+  }
 }
 
 document.addEventListener('DOMContentLoaded', init);
@@ -2048,15 +5285,12 @@ async function searchKnowledge() {
   resultsDiv.innerHTML = '<div class="typing-indicator"><span></span><span></span><span></span></div> 搜索中...';
   
   try {
-    const resp = await fetch(`${API_BASE}/knowledge/`, {
+    const resp = await apiRequest(`${API_BASE}/knowledge/`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + getAuthToken()
-      },
       body: JSON.stringify({ action: 'search', query, top_k: 5 })
     });
-    
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+
     const data = await resp.json();
     const result = (data && data.result) || '';
 
@@ -2065,11 +5299,12 @@ async function searchKnowledge() {
     if (result.includes('未找到')) {
       html = '<div class="card"><div class="card-content" style="color:var(--text-muted);text-align:center;">' + escapeHtml(result) + '</div></div>';
     } else {
-      // Markdown 渲染返回结果
+      // Markdown 渲染返回结果 + 代码高亮（与聊天消息一致）
       html = '<div class="card"><div class="card-content markdown-body">' + renderMarkdown(result) + '</div></div>';
     }
 
     resultsDiv.innerHTML = html || '<div class="card"><div class="card-content" style="color:var(--text-muted);">无结果</div></div>';
+    enhanceCodeBlocks(resultsDiv);
   } catch (e) {
     resultsDiv.innerHTML = '<div class="card"><div class="card-content" style="color:var(--red);">搜索失败：' + e.message + '</div></div>';
   }

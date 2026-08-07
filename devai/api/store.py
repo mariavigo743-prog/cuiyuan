@@ -7,9 +7,12 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
+import threading
 import uuid
+from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
@@ -59,6 +62,12 @@ class APISessionStore:
         # 租户数据库缓存: ``{tenant_id: SessionDB}``
         self._dbs: dict[str, SessionDB] = {}
 
+        # conv_id → tenant_id LRU 缓存：避免 get_conversation 遍历全部租户
+        # DB（每请求 O(#租户) + 冷启动全盘扫描，历史性能命门）
+        self._conv_tenant: "OrderedDict[str, str]" = OrderedDict()
+        self._conv_tenant_max = 2000
+        self._conv_lock = threading.Lock()
+
         logger.debug("APISessionStore 已初始化: %s", self._data_dir)
 
     # ── 内部: 数据库路由 ─────────────────────────────────────────────────────
@@ -87,6 +96,13 @@ class APISessionStore:
             db_path = self._tenant_db_path(tenant_id)
             self._dbs[tenant_id] = SessionDB(db_path)
         return self._dbs[tenant_id]
+
+    def get_tenant_stats(self, tenant_id: str, days: int = 30) -> dict:
+        """返回指定租户的用量统计（包装 SessionDB.get_stats）。
+
+        供 stats 路由使用，避免外部直接触碰私有 ``_get_db``。
+        """
+        return self._get_db(tenant_id).get_stats(days=days)
 
     # ── 会话管理 ──────────────────────────────────────────────────────────────
 
@@ -137,6 +153,8 @@ class APISessionStore:
             "创建 API 会话 %s (tenant=%s, user=%s, title=%r)",
             conv_id, tenant_id, user_id, title,
         )
+        # 预填充 conv→tenant 缓存，避免创建后首次访问触发全租户扫描
+        self._remember_tenant(conv_id, tenant_id)
         return conv_id
 
     def get_conversation(self, conversation_id: str) -> Optional[dict]:
@@ -147,22 +165,55 @@ class APISessionStore:
 
         Returns:
             会话字典，或 None。
+
+        性能：通过 conv_id → tenant_id 缓存定位租户，只查该租户的 DB，
+        避免遍历全部租户数据库（每请求 O(#租户) + 冷启动全盘扫描）。
         """
-        # 遍历所有租户数据库查找（因为 conversation_id 可能来自任何租户）
+        tenant_id = self._get_conversation_tenant(conversation_id)
+        if tenant_id is None:
+            return None
+        return self._get_db(tenant_id).get_session(conversation_id)
+
+    # ── conv_id → tenant_id 索引缓存 ──────────────────────────────────────────
+
+    def _get_conversation_tenant(self, conversation_id: str) -> Optional[str]:
+        """定位会话所属租户（缓存优先，miss 才扫描）。"""
+        with self._conv_lock:
+            t = self._conv_tenant.get(conversation_id)
+            if t is not None:
+                # LRU 刷新
+                self._conv_tenant.move_to_end(conversation_id)
+                return t
+
+        t = self._scan_for_conversation_tenant(conversation_id)
+        if t is not None:
+            self._remember_tenant(conversation_id, t)
+        return t
+
+    def _remember_tenant(self, conversation_id: str, tenant_id: str) -> None:
+        """写入缓存（LRU，超上限淘汰最旧）。"""
+        with self._conv_lock:
+            self._conv_tenant[conversation_id] = tenant_id
+            self._conv_tenant.move_to_end(conversation_id)
+            while len(self._conv_tenant) > self._conv_tenant_max:
+                self._conv_tenant.popitem(last=False)
+
+    def _forget_tenant(self, conversation_id: str) -> None:
+        """删除会话时移除缓存条目。"""
+        with self._conv_lock:
+            self._conv_tenant.pop(conversation_id, None)
+
+    def _scan_for_conversation_tenant(self, conversation_id: str) -> Optional[str]:
+        """在所有租户数据库中查找会话所属租户（冷启动 / 缓存 miss 场景）。"""
+        # 先查已打开的租户 DB（命中率高）
         for tenant_id, db in self._dbs.items():
-            conv = db.get_session(conversation_id)
-            if conv is not None:
-                return conv
+            if db.get_session(conversation_id) is not None:
+                return tenant_id
 
-        # 如果缓存中没有，尝试扫描数据目录
-        return self._scan_for_conversation(conversation_id)
-
-    def _scan_for_conversation(self, conversation_id: str) -> Optional[dict]:
-        """在所有租户数据库中查找会话（用于冷启动场景）。"""
+        # 再扫描磁盘目录
         tenants_dir = self._data_dir / "tenants"
         if not tenants_dir.is_dir():
             return None
-
         for tenant_dir in tenants_dir.iterdir():
             if not tenant_dir.is_dir():
                 continue
@@ -172,13 +223,16 @@ class APISessionStore:
             try:
                 tenant_id = tenant_dir.name
                 db = self._get_db(tenant_id)
-                conv = db.get_session(conversation_id)
-                if conv is not None:
-                    return conv
+                if db.get_session(conversation_id) is not None:
+                    return tenant_id
             except Exception:
                 logger.debug("扫描租户数据库失败: %s", db_path, exc_info=True)
-
         return None
+
+    # 兼容旧调用（旧代码可能直接调用 _scan_for_conversation）
+    def _scan_for_conversation(self, conversation_id: str) -> Optional[dict]:
+        tenant_id = self._scan_for_conversation_tenant(conversation_id)
+        return self._get_db(tenant_id).get_session(conversation_id) if tenant_id else None
 
     def list_conversations(
         self,
@@ -225,6 +279,7 @@ class APISessionStore:
         deleted = db.delete_session(conversation_id)
         if deleted:
             logger.info("已彻底删除会话 %s (tenant=%s)", conversation_id, tenant_id)
+            self._forget_tenant(conversation_id)
         return deleted
 
     def update_title(self, conversation_id: str, title: str) -> bool:
@@ -247,6 +302,105 @@ class APISessionStore:
 
         db = self._get_db(tenant_id)
         db.update_session_title(conversation_id, title)
+        return True
+
+    def update_pinned(self, conversation_id: str, pinned: bool) -> bool:
+        """设置会话星标（存 ``metadata.pinned``）。
+
+        Args:
+            conversation_id: 会话 ID。
+            pinned: 是否置顶。
+
+        Returns:
+            ``True`` 如果更新成功。
+        """
+        conv = self.get_conversation(conversation_id)
+        if conv is None:
+            return False
+
+        tenant_id = self._extract_tenant_from_conv(conv)
+        if not tenant_id:
+            return False
+
+        db = self._get_db(tenant_id)
+        db.update_metadata(conversation_id, {"pinned": bool(pinned)})
+        return True
+
+    def is_pinned(self, conversation: dict) -> bool:
+        """判断会话是否已星标（解析 metadata.pinned）。"""
+        raw = conversation.get("metadata")
+        if not raw:
+            return False
+        try:
+            meta = json.loads(raw) if isinstance(raw, str) else dict(raw)
+        except (ValueError, TypeError):
+            return False
+        return bool(meta.get("pinned", False))
+
+    def get_approval_mode(self, conversation: dict) -> Optional[str]:
+        """读取会话的审批模式（metadata.approval_mode），未设置返回 None。
+
+        Args:
+            conversation: get_conversation() 返回的会话字典。
+
+        Returns:
+            模式名（如 "strict"），会话未显式设置时返回 None。
+        """
+        raw = conversation.get("metadata")
+        if not raw:
+            return None
+        try:
+            meta = json.loads(raw) if isinstance(raw, str) else dict(raw)
+        except (ValueError, TypeError):
+            return None
+        return meta.get("approval_mode")
+
+    def set_approval_mode(self, conversation_id: str, mode: str) -> bool:
+        """持久化会话审批模式（写入 metadata.approval_mode）。
+
+        Args:
+            conversation_id: 会话 ID。
+            mode: 审批模式（auto / standard / strict / readonly）。
+
+        Returns:
+            ``True`` 如果更新成功。
+        """
+        conv = self.get_conversation(conversation_id)
+        if conv is None:
+            return False
+
+        tenant_id = self._extract_tenant_from_conv(conv)
+        if not tenant_id:
+            return False
+
+        db = self._get_db(tenant_id)
+        db.update_metadata(conversation_id, {"approval_mode": mode})
+        return True
+
+    def get_conversation_model(self, conversation: dict) -> str:
+        """读取会话的模型（metadata.model，未设置返回会话自带 model 字段）。"""
+        raw = conversation.get("metadata")
+        meta = {}
+        if raw:
+            try:
+                meta = json.loads(raw) if isinstance(raw, str) else dict(raw)
+            except (ValueError, TypeError):
+                meta = {}
+        model = meta.get("model") or ""
+        if not model:
+            model = conversation.get("model") or ""
+        return model
+
+    def set_conversation_model(self, conversation_id: str, model: str) -> bool:
+        """持久化会话模型（写入 metadata.model，供下次聊天记忆）。"""
+        conv = self.get_conversation(conversation_id)
+        if conv is None:
+            return False
+        tenant_id = self._extract_tenant_from_conv(conv)
+        if not tenant_id:
+            return False
+        db = self._get_db(tenant_id)
+        db.update_metadata(conversation_id, {"model": model})
         return True
 
     # ── 消息管理 ──────────────────────────────────────────────────────────────

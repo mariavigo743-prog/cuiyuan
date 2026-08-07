@@ -14,7 +14,7 @@ __all__ = ["AIAgent", "MemoryStore", "MemoryManager", "create_agent"]
 
 
 def __getattr__(name: str):
-    """惰性导入 agent 模块，避免 claude_agent_sdk 依赖阻断记忆模块。"""
+    """惰性导入 agent 模块（AIAgent 在 agent/loop.py，基于 litellm）。"""
     if name in ("AIAgent", "create_agent"):
         from devai.agent.loop import AIAgent, create_agent
 

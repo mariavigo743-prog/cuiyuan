@@ -1,8 +1,8 @@
 """API 中间件 — 租户隔离 + 认证。
 
 两层防护：
-1. ``TenantIsolationMiddleware`` —— 跨租户访问拦截
-2. ``AuthMiddleware`` —— 用户身份注入（当前关闭校验）
+1. ``AuthMiddleware`` —— JWT 令牌验证，注入用户身份
+2. ``TenantIsolationMiddleware`` —— 跨租户访问拦截
 """
 
 from __future__ import annotations
@@ -10,10 +10,13 @@ from __future__ import annotations
 import logging
 import re
 
-from fastapi import Request
+from fastapi import Request, status
 from fastapi.responses import JSONResponse
+from jose import JWTError
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response
+
+from devai.api.auth import verify_token
 
 logger = logging.getLogger(__name__)
 
@@ -29,11 +32,12 @@ EXCLUDED_PATHS: frozenset[str] = frozenset({
     "/api/v1/auth/token/refresh",
 })
 
-# 无需认证的路径前缀（如静态文件、Dashboard）
+# 无需认证的路径前缀（如静态文件、Dashboard、截图）
 EXCLUDED_PREFIXES: tuple[str, ...] = (
     "/api/docs",
     "/api/redoc",
     "/dashboard",
+    "/screenshots",
 )
 
 
@@ -41,10 +45,12 @@ EXCLUDED_PREFIXES: tuple[str, ...] = (
 
 
 class AuthMiddleware(BaseHTTPMiddleware):
-    """认证中间件（当前已关闭校验，全部放行）。
+    """JWT 认证中间件。
 
-    直接注入默认用户，不做 JWT 验证。
-    需要重新开启时，取消下方注释即可。
+    从 ``Authorization: Bearer <token>`` header 提取并验证 access token。
+    验证通过后将用户信息注入 ``request.state.user`` 供下游使用。
+
+    排除路径（EXCLUDED_PATHS / EXCLUDED_PREFIXES）跳过认证。
     """
 
     async def dispatch(
@@ -52,13 +58,41 @@ class AuthMiddleware(BaseHTTPMiddleware):
     ) -> Response:
         path = request.url.path
 
-        # 注入默认用户
+        # 跳过无需认证的路径
+        if path in EXCLUDED_PATHS:
+            return await call_next(request)
+        if any(path.startswith(prefix) for prefix in EXCLUDED_PREFIXES):
+            return await call_next(request)
+        # 检查 OPTIONS 预检请求（CORS）
+        if request.method == "OPTIONS":
+            return await call_next(request)
+
+        # 提取并验证 token
+        auth_header = request.headers.get("Authorization", "")
+        token = auth_header[7:].strip() if auth_header.startswith("Bearer ") else auth_header
+
+        try:
+            payload = verify_token(token, token_type="access")
+        except (JWTError, ValueError):
+            logger.warning("无效 token (path=%s)", path)
+            return JSONResponse(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                content={
+                    "detail": "无效或过期的 token",
+                    "error_code": "invalid_token",
+                },
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+        # 注入用户信息到 request.state
         request.state.user = {
-            "user_id": "default-user",
-            "tenant_id": "default",
-            "scopes": ["*"],
-            "jti": "",
+            "user_id": str(payload.get("sub", "")),
+            "tenant_id": str(payload.get("tenant_id", "")),
+            "scopes": payload.get("scopes") or [],
+            "jti": payload.get("jti", ""),
         }
+
+        # 继续处理请求
         response = await call_next(request)
         return response
 

@@ -67,6 +67,11 @@ def get_cache_dir(home: Optional[Path] = None) -> Path:
     return (home or get_devai_home()) / "cache"
 
 
+def get_plugins_dir(home: Optional[Path] = None) -> Path:
+    """获取插件目录: ``<devai_home>/plugins``。"""
+    return (home or get_devai_home()) / "plugins"
+
+
 def ensure_dirs(home: Optional[Path] = None) -> None:
     """创建所有 DevAI 标准目录。"""
     base = home or get_devai_home()
@@ -80,6 +85,7 @@ def ensure_dirs(home: Optional[Path] = None) -> None:
         get_cron_dir(base),
         get_auth_dir(base),
         get_cache_dir(base),
+        get_plugins_dir(base),
     ]
     for d in dirs:
         d.mkdir(parents=True, exist_ok=True)

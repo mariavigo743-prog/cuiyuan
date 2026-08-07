@@ -111,9 +111,15 @@ class MCPServerConnection:
         merged_env = os.environ.copy()
         merged_env.update(env_extra)
 
+        # Windows 下 .cmd/.bat（如 npx.cmd）不能直接被 Popen 执行，
+        # 需用 cmd /c 包裹。检测平台 + 命令扩展名。
+        cmd_argv = [command, *args]
+        if os.name == "nt" and command.lower().endswith((".cmd", ".bat")):
+            cmd_argv = ["cmd", "/c", *cmd_argv]
+
         try:
             self._process = subprocess.Popen(
-                [command, *args],
+                cmd_argv,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -424,8 +430,9 @@ class MCPClient:
     def get_tool_definitions(self) -> List[dict]:
         """返回所有发现的 MCP 工具的 OpenAI-compatible 定义列表。
 
-        每个工具名称前加服务器名前缀以区分来源:
-        "filesystem.read_file", "github.create_issue" 等。
+        每个工具名称前加服务器名前缀以区分来源，用双下划线连接
+        "server__tool"（OpenAI 要求函数名只含 ``[a-zA-Z0-9_-]``，
+        点号会导致 API 拒绝）。call_tool 会反向解析回 server.tool。
 
         Returns:
             OpenAI function definitions 列表。
@@ -434,10 +441,12 @@ class MCPClient:
         for full_name, (server_name, tool_def) in self._tool_map.items():
             # 适配为 OpenAI function 格式
             input_schema = tool_def.get("inputSchema", {})
+            # server.tool -> server__tool（兼容 OpenAI 函数名规范）
+            display_name = full_name.replace(".", "__")
             definition = {
                 "type": "function",
                 "function": {
-                    "name": full_name,
+                    "name": display_name,
                     "description": tool_def.get("description", f"MCP tool: {full_name}"),
                     "parameters": input_schema,
                 },
@@ -449,22 +458,30 @@ class MCPClient:
         """调用 MCP 工具并返回文本结果。
 
         Args:
-            full_name: 完整的工具名称 (格式: "server_name.tool_name")。
+            full_name: 完整的工具名称。支持两种格式：
+                - "server.tool"（内部标准，tool_map 的 key）
+                - "server__tool"（LLM 看到的，OpenAI 函数名规范）
             args: 工具参数字典。
 
         Returns:
             工具输出的文本表示。
         """
-        if full_name not in self._tool_map:
+        # 反向解析：server__tool -> server.tool（LLM 调用时传双下划线格式）
+        if "__" in full_name:
+            canonical = full_name.replace("__", ".")
+        else:
+            canonical = full_name
+
+        if canonical not in self._tool_map:
             available = ", ".join(sorted(self._tool_map.keys())) or "(none)"
             return (
                 f"MCP tool {full_name!r} not found. "
                 f"Available tools: [{available}]"
             )
 
-        server_name, _tool_def = self._tool_map[full_name]
+        server_name, _tool_def = self._tool_map[canonical]
         # 提取不带服务器前缀的工具名
-        tool_name = full_name[len(server_name) + 1:]  # +1 跳过 "."
+        tool_name = canonical[len(server_name) + 1:]  # +1 跳过 "."
 
         conn = self._servers.get(server_name)
         if conn is None or not conn.connected:

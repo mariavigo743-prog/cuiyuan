@@ -1,0 +1,6 @@
+name: redis-guide
+version: 1.0.0
+description: Redis 全面学习技能 + 常用命令查询工具
+author: devai
+license: MIT
+min_devai_version: 0.1.0

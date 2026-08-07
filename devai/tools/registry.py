@@ -102,6 +102,16 @@ class ToolRegistry:
         with self._lock:
             return [e for e in self._tools.values() if e.toolset == toolset]
 
+    def names(self) -> List[str]:
+        """获取所有已注册工具的名称（插件冲突检测用）。"""
+        with self._lock:
+            return list(self._tools.keys())
+
+    def unregister(self, name: str) -> bool:
+        """注销一个工具（插件卸载用）。返回是否成功删除。"""
+        with self._lock:
+            return self._tools.pop(name, None) is not None
+
     def get_definitions(
         self, enabled_toolsets: Optional[List[str]] = None
     ) -> List[dict]:

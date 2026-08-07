@@ -127,6 +127,14 @@ def _handle_add(target: str, content: str) -> dict:
 
     if result.startswith("Error:"):
         return tool_error(result.removeprefix("Error:").strip())
+
+    # 同步元数据侧车：记录来源为学习复盘
+    try:
+        meta = getattr(_memory_store, "_meta_store", None)
+        if meta is not None:
+            meta.ensure(target, content.strip(), source="learning")
+    except Exception:
+        pass
     return tool_ok(message=result, target=target)
 
 

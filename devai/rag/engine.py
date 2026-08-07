@@ -20,7 +20,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from devai.utils import atomic_replace
+from devai.utils import atomic_replace, get_data_dir
 
 logger = logging.getLogger(__name__)
 
@@ -149,13 +149,28 @@ class RAGEngine:
         """添加文档到知识库。
 
         Args:
-            path: 文档路径（文件或 URL）
+            path: 文档路径（文件）
             title: 文档标题（可选，默认使用文件名）
 
         Returns:
             操作结果字典
+
+        安全：文件路径必须解析到知识库目录内（防止通过绝对路径
+        读取任意系统文件，如 ~/.devai/.env）。
         """
         path_obj = Path(path)
+
+        # 路径穿越防御：本地路径必须解析到知识库目录内
+        try:
+            resolved = path_obj.expanduser().resolve()
+        except OSError:
+            return {"success": False, "error": f"无法解析路径：{path}"}
+        kb_resolved = self.kb_dir.resolve()
+        if not (resolved == kb_resolved or kb_resolved in resolved.parents):
+            return {
+                "success": False,
+                "error": f"仅允许添加知识库目录内的文件（{self.kb_dir}）",
+            }
 
         if not path_obj.exists():
             return {"success": False, "error": f"文件不存在：{path}"}
@@ -445,9 +460,8 @@ _rag_engines: Dict[str, RAGEngine] = {}
 def get_rag_engine(tenant_id: str = "default") -> RAGEngine:
     """获取指定租户的 RAG 引擎单例。
 
-    每个租户拥有独立的知识库目录，互不可见：
-    - ``default`` 租户沿用旧路径 ``~/.devai/knowledge_base``（兼容已有数据）
-    - 其他租户使用 ``<devai_home>/data/knowledge/tenants/<safe>/knowledge_base``
+    所有租户（含 default）统一使用标准路径：
+    ``<devai_home>/data/knowledge/tenants/<safe>/knowledge_base``
 
     Args:
         tenant_id: 租户 ID。
@@ -458,14 +472,20 @@ def get_rag_engine(tenant_id: str = "default") -> RAGEngine:
     global _rag_engines
     engine = _rag_engines.get(tenant_id)
     if engine is None:
-        if tenant_id == "default":
-            kb_dir = DEFAULT_KNOWLEDGE_BASE_DIR
-        else:
-            safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in tenant_id)[:64]
-            kb_dir = (
-                Path.home() / ".devai" / "data" / "knowledge"
-                / "tenants" / safe / "knowledge_base"
-            )
+        safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in tenant_id)[:64]
+        kb_dir = get_data_dir() / "knowledge" / "tenants" / safe / "knowledge_base"
         engine = RAGEngine(kb_dir)
         _rag_engines[tenant_id] = engine
+
+        # 迁移提示：标准路径为空但旧 default 知识库仍存在
+        if tenant_id == "default":
+            legacy = DEFAULT_KNOWLEDGE_BASE_DIR
+            if legacy.is_dir() and not any(legacy.iterdir()):
+                legacy = legacy  # 空目录，无需迁移
+            elif legacy.is_dir():
+                logger.warning(
+                    "检测到旧知识库 %s 仍存在。"
+                    "请运行 `python -m devai.scripts.migrate_default_tenant` 迁移数据。",
+                    legacy,
+                )
     return engine

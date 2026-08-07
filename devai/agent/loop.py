@@ -16,14 +16,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
-from claude_agent_sdk import (
-    AgentDefinition,
-    ClaudeAgentOptions,
-    Message,
-    PermissionMode,
-    query,
-)
-
 from devai.agent.cache import PromptCache
 from devai.agent.compressor import ContextCompressor
 from devai.agent.prompt_builder import (
@@ -32,7 +24,6 @@ from devai.agent.prompt_builder import (
     SKILLS_GUIDANCE,
     TASK_COMPLETION_GUIDANCE,
 )
-from devai.agent.system_prompt import build_system_prompt
 from devai.memory.store import MemoryStore
 from devai.skills.index import skills_list
 from devai.utils import get_devai_home, get_memories_dir, get_skills_dir
@@ -46,6 +37,12 @@ class AIAgent:
     管理完整的对话生命周期：系统提示词构建、消息历史追踪、
     工具执行调度、上下文压缩和会话持久化。
     """
+
+    # 单轮工具调用最大轮次（与 API 端 pool._MAX_TOOL_ROUNDS 对齐，同样可被
+    # DEVAI_MAX_TOOL_ROUNDS 覆盖）。桌面操作/接管模式需要更多轮次。
+    # 注意 max_iterations 是给原 claude-agent-sdk 的 max_turns（100 轮对话），
+    # 不是单轮内工具循环上限 —— 模型陷入工具循环时靠它兜底。
+    MAX_TOOL_ROUNDS: int = 30
 
     def __init__(
         self,
@@ -148,98 +145,87 @@ class AIAgent:
     async def run(self, user_message: str) -> AsyncIterator[str]:
         """执行一轮对话，流式返回结果。
 
+        基于统一的 LiteLLM 引擎（``devai.agent.litellm_engine``），与
+        API 端（pool.stream_chat）共用同一套工具定义、执行逻辑和配置，
+        保证 CLI / gateway / Web 三端行为一致。
+
+        工具调用直接执行（AUTO_ACCEPT，本地可信场景，无审批弹窗）。
+
         Args:
             user_message: 用户输入文本。
 
         Yields:
-            逐步返回 Agent 的流式输出（文本 + 工具调用信息）。
+            逐步返回 Agent 的流式输出（文本块 + ``🔧 调用工具`` 标记）。
         """
         self._turn_count += 1
         system_prompt = self._build_system_prompt()
 
-        # 构建选项
-        options = ClaudeAgentOptions(
-            system_prompt=system_prompt,
-            model=self.model,
-            max_turns=self.max_iterations,
-            permission_mode=PermissionMode.AUTO_ACCEPT,  # 自动接受所有工具调用（适合 API 服务）
-            allowed_tools=[
-                "Read",
-                "Write",
-                "Edit",
-                "Bash",
-                "Glob",
-                "Grep",
-                "WebSearch",
-                "WebFetch",
-            ],
-            cwd=str(Path.cwd()),
-            # 启用 DevAI 内置工具（通过 registry 发现）
-            # web_search 工具会自动被发现并注册
-        )
+        # 解析模型名（去掉 "provider:" 前缀）
+        model = self.model or "deepseek-chat"
+        if ":" in model:
+            model = model.split(":", 1)[1]
 
-        # 如果有 API key，设置环境变量
-        if self.api_key:
-            options.env = {
-                **options.env,
-                "ANTHROPIC_API_KEY": self.api_key,
-            }
-        if self.base_url:
-            options.env = {
-                **options.env,
-                "ANTHROPIC_BASE_URL": self.base_url,
-            }
-
-        # 导入 DevAI 工具（自动注册到 registry）
-        try:
-            from devai.tools import web_search  # 网络搜索
-            from devai.tools import weather  # 天气查询
-            from devai.tools import search_tools  # 会话搜索
-            logger.debug("DevAI 工具已加载")
-        except Exception as e:
-            logger.warning("加载 DevAI 工具失败：%s", e)
+        # 多轮历史：严格 user/assistant 交替，末尾必须是 user 的下一条是 assistant
+        history = [
+            m for m in self._messages
+            if m.get("role") in ("user", "assistant") and str(m.get("content") or "").strip()
+        ]
+        # 去掉末尾未完成的 user 轮次，保证历史以 assistant 结尾
+        if history and history[-1]["role"] == "user":
+            history = history[:-1]
 
         try:
-            async for message in query(
-                prompt=user_message,
-                options=options,
+            from devai.agent.litellm_engine import litellm_chat_stream
+
+            text_parts: list[str] = []
+            async for kind, data in litellm_chat_stream(
+                system_prompt=system_prompt,
+                user_message=user_message,
+                history=history,
+                memory_store=self._memory_store,
+                model=model,
+                api_key=self.api_key,
+                base_url=self.base_url,
+                max_tool_rounds=self.MAX_TOOL_ROUNDS,
+                # CLI 本地可信场景：高危工具免审批直接执行（AUTO_ACCEPT）
+                allow_high_risk=True,
             ):
-                # 过滤掉 ACCEPT_EDITS 工具响应（模型尝试调用编辑工具，但我们只返回文本）
-                if isinstance(message, dict):
-                    msg_type = message.get("type", "")
-                    if msg_type == "tool_result":
-                        content = message.get("content", "")
-                        if "ACCEPT_EDITS" in str(content):
-                            continue  # 跳过工具确认响应
-                yield self._format_sdk_message(message)
+                if kind == "text":
+                    content = data.get("content", "")
+                    if content:
+                        text_parts.append(content)
+                        yield content
+                elif kind == "tool_call":
+                    name = data.get("name", "工具")
+                    yield f"\n🔧 调用工具: `{name}`"
+
+            # 记录本轮历史（供多轮上下文）
+            self._messages.append({"role": "user", "content": user_message})
+            full_reply = "".join(text_parts)
+            if full_reply.strip():
+                self._messages.append({"role": "assistant", "content": full_reply})
+
+            # 近似 token 统计（4 字符 ≈ 1 token）
+            self._total_input_tokens += (len(system_prompt) + len(user_message)) // 4
+            self._total_output_tokens += len(full_reply) // 4
+
+            # 上下文压缩：消息数超过阈值时用 LLM 摘要替换中间段
+            # （历史 bug：maybe_compress 定义了但从不在 run() 调用 → 压缩从未触发）
+            try:
+                await self.maybe_compress()
+            except Exception as e:
+                logger.warning("上下文压缩异常（不影响对话）: %s", e)
+
+            # 学习闭环：对话后自动提炼记忆 / 创建技能（CLI/gateway 全覆盖）
+            try:
+                from devai.api.learning import trigger_review_agent
+                trigger_review_agent(self)
+            except Exception:
+                logger.debug("学习复盘触发失败", exc_info=True)
+
         except Exception as e:
             logger.error("Agent run error (turn=%d): %s", self._turn_count, e)
             yield f"\n❌ 错误：{e}"
-
-    def _format_sdk_message(self, message: Message) -> str:
-        """将 SDK 消息格式化为前端可显示的字符串。"""
-        msg_type = message.get("type", "unknown")
-
-        if msg_type == "assistant":
-            content = message.get("content", "")
-            if isinstance(content, list):
-                parts = []
-                for block in content:
-                    if isinstance(block, dict):
-                        if block.get("type") == "text":
-                            parts.append(block.get("text", ""))
-                        elif block.get("type") == "tool_use":
-                            parts.append(f"\n🔧 调用工具: `{block.get('name', 'unknown')}`")
-                return "".join(parts)
-            return str(content)
-
-        elif msg_type == "tool_result":
-            return ""  # 不显示工具结果到用户
-
-        elif msg_type == "error":
-            return f"\n⚠️ {message.get('error', 'Unknown error')}"
-
-        return ""
 
     # ── 会话管理 ──────────────────────────────────────────
 
@@ -274,7 +260,13 @@ class AIAgent:
         return total_chars // 4
 
     def should_compress(self) -> bool:
-        """检查是否需要上下文压缩。"""
+        """检查是否需要上下文压缩。
+
+        用**条数阈值**（60 条 ≈ 30 轮），而不是 token 阈值——128K 的 75%
+        对日常对话几乎永不触发（历史教训）。与 API 端 chat.py 一致。
+        """
+        if len(self._messages) < 60:
+            return False
         return self._compressor.should_compress(
             current_tokens=self.estimate_tokens(),
             context_length=self._compressor.context_length,

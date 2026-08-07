@@ -24,6 +24,15 @@ from devai.platforms.registry import PlatformRegistry, platform_registry
 
 logger = logging.getLogger(__name__)
 
+# 预热 lark_oapi（飞书长连接 SDK）。必须在非 async 上下文加载：
+# SDK 模块顶层用 asyncio.get_event_loop() 创建全局 loop，若在 async 函数
+# 里 import 会把该 loop 绑定到当前 running loop，随后子线程 start() 会崩溃
+# 或 import 本身卡死。这里在模块加载（sync 阶段）提前 import 一次。
+try:
+    import lark_oapi  # noqa: F401
+except ImportError:
+    logger.warning("lark-oapi 未安装，飞书平台不可用（pip install lark-oapi）")
+
 # ---------------------------------------------------------------------------
 # 常量
 # ---------------------------------------------------------------------------
@@ -318,8 +327,27 @@ class GatewayRunner:
             await self._cli_message_loop(adapter)
             return
 
-        # 其他平台：保持任务存活，由适配器自身的事件驱动架构处理
-        # 当 Gateway 关闭时（self._running = False），此协程结束
+        # 其他平台：优先消费适配器的入站事件队列（如飞书 WebSocket 长连接
+        # 把收到的消息放进 ``_event_queue``）。适配器的事件驱动架构在后台
+        # 接收消息，本循环消费队列并送入 ``_handle_message`` 处理。
+        queue = getattr(adapter, "_event_queue", None)
+        if queue is not None:
+            while self._running:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=1.0)
+                    if event is not None:
+                        await self._handle_message(event)
+                except asyncio.TimeoutError:
+                    continue
+                except asyncio.CancelledError:
+                    break
+                except Exception:
+                    logger.exception("消费平台 %s 事件队列时出错", platform)
+                    await asyncio.sleep(0.1)
+            return
+
+        # 无事件队列的适配器（wechat/wecom 被动 webhook 模式）：保持任务存活，
+        # 由外部 HTTP 服务器调用适配器方法。Gateway 关闭时（self._running = False）结束。
         while self._running:
             await asyncio.sleep(1.0)
 
@@ -468,10 +496,26 @@ class GatewayRunner:
             from devai.utils import get_auth_dir
 
             store = PairingStore(get_auth_dir())
-            return store.is_approved(event.platform, event.user_id)
+            if store.is_approved(event.platform, event.user_id):
+                return True
+            # 首次引导：仅当显式开启 DEVAI_GATEWAY_OPEN_FIRST=1 时，该平台
+            # 尚无任何已批准用户才放行（自部署开箱即用）。
+            # **默认 fail-closed** —— 否则公开部署的 bot 会被陌生人触发。
+            import os as _os
+            if _os.environ.get("DEVAI_GATEWAY_OPEN_FIRST", "").strip().lower() in ("1", "true", "yes"):
+                if not store.list_approved(event.platform):
+                    logger.info(
+                        "网关首次引导放行 (platform=%s, user=%s)，"
+                        "已开启 DEVAI_GATEWAY_OPEN_FIRST",
+                        event.platform, event.user_id,
+                    )
+                    return True
+            return False
         except Exception:
-            logger.debug("配对检查异常，默认允许", exc_info=True)
-            return True  # 宽松模式
+            # fail-closed：授权检查异常时拒绝，防止绕过
+            logger.warning("配对检查异常，拒绝访问 (platform=%s, user=%s)",
+                           event.platform, event.user_id, exc_info=True)
+            return False
 
     async def _send_reply(
         self,

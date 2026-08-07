@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 import threading
 import time
@@ -89,9 +90,50 @@ _INDEXES_SQL = [
 # 安全搜索时使用的 FTS5 标记字符转义
 _FTS5_SPECIAL_CHARS = set('*"+-(){}[]^~:\\')
 
+# 中文 CJK 范围（含扩展区）
+_CJK_RE = re.compile(r"[一-鿿㐀-䶿]")
+
+
+def _chinese_bigrams(text: str) -> list[str]:
+    """对中文连续片段生成重叠二元组 + 单字。
+
+    FTS5 默认 unicode61 分词器把中文拆成单字，查询"会话搜索"会退化为
+    单字 OR，噪音极大。这里生成重叠二元组（会话/话搜/搜索）参与匹配，
+    FTS5 单字索引下二元组 token 由两个单字组成，能显著提升命中相关性。
+    """
+    tokens: list[str] = []
+    # 提取连续中文片段（可能夹杂英文/数字，分片处理）
+    for chunk in re.findall(r"[一-鿿㐀-䶿]+", text):
+        if len(chunk) == 1:
+            tokens.append(chunk)
+            continue
+        # 二元组 + 首尾单字（覆盖单字搜索）
+        tokens.extend(chunk[i] + chunk[i + 1] for i in range(len(chunk) - 1))
+        tokens.append(chunk[0])
+        tokens.append(chunk[-1])
+    return tokens
+
 
 def _escape_fts5_query(query: str) -> str:
-    """转义 FTS5 特殊字符，避免语法错误。"""
+    """转义 FTS5 特殊字符，避免语法错误，并优化中文搜索。
+
+    中文查询会被拆成重叠二元组 + 单字，用 OR 组合成一个词组，
+    显著提升中文搜索命中质量（默认 unicode61 单字索引下，
+    "会话搜索" 单字 OR 会匹配到任意含其中一个字的消息，二元组更精准）。
+    """
+    # 中文部分：生成二元组词组
+    if _CJK_RE.search(query):
+        cjk_bigrams = _chinese_bigrams(query)
+        if cjk_bigrams:
+            # 每个 token 只做转义（不再递归中文分支，避免无限递归）
+            parts = [_escape_fts5_simple(t) for t in cjk_bigrams]
+            return " OR ".join(parts)
+
+    return _escape_fts5_simple(query)
+
+
+def _escape_fts5_simple(query: str) -> str:
+    """仅转义 FTS5 特殊字符，不做中文分词（供内部调用）。"""
     result: list[str] = []
     in_quote = False
     for ch in query:
@@ -103,6 +145,18 @@ def _escape_fts5_query(query: str) -> str:
         else:
             result.append(ch)
     return "".join(result)
+
+
+def _reorder_by_exact(query: str, rows: list[dict]) -> list[dict]:
+    """把包含完整查询串的消息排到前面（中文搜索精度优化）。
+
+    FTS5 二元组 OR 召回后，含完整短语的消息最相关。这里稳定排序：
+    完整包含的排前，其余按原 rank 顺序。
+    """
+    q = query.strip()
+    exact = [r for r in rows if q in (r.get("content") or "")]
+    rest = [r for r in rows if q not in (r.get("content") or "")]
+    return exact + rest
 
 
 # ---------------------------------------------------------------------------
@@ -124,7 +178,9 @@ class SessionDB:
         """
         db_path.parent.mkdir(parents=True, exist_ok=True)
         self._db_path = db_path
-        self._lock = threading.Lock()
+        # RLock（可重入）：读方法也持锁，防止并发读写竞态；
+        # RLock 允许写方法内嵌套调用读方法不死锁
+        self._lock = threading.RLock()
 
         self._conn = sqlite3.connect(str(db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
@@ -209,11 +265,12 @@ class SessionDB:
         Returns:
             会话记录字典，不存在时返回 None。
         """
-        cur = self._conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,))
-        row = cur.fetchone()
-        if row is None:
-            return None
-        return dict(row)
+        with self._lock:
+            cur = self._conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,))
+            row = cur.fetchone()
+            if row is None:
+                return None
+            return dict(row)
 
     def list_sessions(
         self,
@@ -246,11 +303,12 @@ class SessionDB:
 
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
         params.append(limit)
-        cur = self._conn.execute(
-            f"SELECT * FROM sessions{where} ORDER BY started_at DESC LIMIT ?",
-            params,
-        )
-        return [dict(row) for row in cur.fetchall()]
+        with self._lock:
+            cur = self._conn.execute(
+                f"SELECT * FROM sessions{where} ORDER BY started_at DESC LIMIT ?",
+                params,
+            )
+            return [dict(row) for row in cur.fetchall()]
 
     def end_session(self, session_id: str, end_reason: str = "") -> None:
         """结束会话，记录结束时间和原因。
@@ -436,17 +494,18 @@ class SessionDB:
         Returns:
             消息记录字典列表，按创建时间升序排列。
         """
-        if limit is not None:
-            cur = self._conn.execute(
-                "SELECT * FROM messages WHERE session_id = ? ORDER BY id ASC LIMIT ? OFFSET ?",
-                (session_id, limit, offset),
-            )
-        else:
-            cur = self._conn.execute(
-                "SELECT * FROM messages WHERE session_id = ? ORDER BY id ASC",
-                (session_id,),
-            )
-        return [dict(row) for row in cur.fetchall()]
+        with self._lock:
+            if limit is not None:
+                cur = self._conn.execute(
+                    "SELECT * FROM messages WHERE session_id = ? ORDER BY id ASC LIMIT ? OFFSET ?",
+                    (session_id, limit, offset),
+                )
+            else:
+                cur = self._conn.execute(
+                    "SELECT * FROM messages WHERE session_id = ? ORDER BY id ASC",
+                    (session_id,),
+                )
+            return [dict(row) for row in cur.fetchall()]
 
     def get_message_count(self, session_id: str) -> int:
         """获取会话的消息总数。
@@ -457,12 +516,13 @@ class SessionDB:
         Returns:
             消息数量。
         """
-        cur = self._conn.execute(
-            "SELECT COUNT(*) FROM messages WHERE session_id = ?",
-            (session_id,),
-        )
-        row = cur.fetchone()
-        return row[0] if row else 0
+        with self._lock:
+            cur = self._conn.execute(
+                "SELECT COUNT(*) FROM messages WHERE session_id = ?",
+                (session_id,),
+            )
+            row = cur.fetchone()
+            return row[0] if row else 0
 
     def delete_messages(self, session_id: str) -> int:
         """删除指定会话的所有消息。
@@ -498,24 +558,54 @@ class SessionDB:
         Returns:
             匹配的会话记录字典列表。
         """
-        safe_query = _escape_fts5_query(query.strip())
+        raw_query = query.strip()
+        if not raw_query:
+            return []
+
+        # 中文查询：FTS5 默认 unicode61 分词器把连续中文当一个 token，
+        # 二元组 OR 无法命中（token 是整段中文而非单字），改用 LIKE 兜底。
+        # 单租户消息量小，全表扫描可接受，命中率远高于 FTS5 中文。
+        if _CJK_RE.search(raw_query):
+            return self._search_sessions_like(raw_query, limit)
+
+        safe_query = _escape_fts5_query(raw_query)
         if not safe_query:
             return []
 
         try:
-            cur = self._conn.execute(
-                """SELECT DISTINCT s.*
-                   FROM messages_fts fts
-                   JOIN messages m ON m.id = fts.rowid
-                   JOIN sessions s ON s.id = m.session_id
-                   WHERE messages_fts MATCH ?
-                   ORDER BY s.started_at DESC
-                   LIMIT ?""",
-                (safe_query, limit),
-            )
-            return [dict(row) for row in cur.fetchall()]
+            with self._lock:
+                cur = self._conn.execute(
+                    """SELECT DISTINCT s.*
+                       FROM messages_fts fts
+                       JOIN messages m ON m.id = fts.rowid
+                       JOIN sessions s ON s.id = m.session_id
+                       WHERE messages_fts MATCH ?
+                       ORDER BY s.started_at DESC
+                       LIMIT ?""",
+                    (safe_query, limit),
+                )
+                return [dict(row) for row in cur.fetchall()]
         except sqlite3.OperationalError as exc:
             logger.warning("FTS 搜索失败 (query=%r): %s", safe_query, exc)
+            return []
+
+    def _search_sessions_like(self, query: str, limit: int) -> list[dict]:
+        """中文查询兜底：LIKE 子串匹配，按会话时间倒序、去重。"""
+        like = f"%{query}%"
+        try:
+            with self._lock:
+                cur = self._conn.execute(
+                    """SELECT DISTINCT s.*
+                       FROM messages m
+                       JOIN sessions s ON s.id = m.session_id
+                       WHERE m.content LIKE ?
+                       ORDER BY s.started_at DESC
+                       LIMIT ?""",
+                    (like, limit),
+                )
+                return [dict(row) for row in cur.fetchall()]
+        except sqlite3.OperationalError as exc:
+            logger.warning("LIKE 搜索失败 (query=%r): %s", query, exc)
             return []
 
     def search_messages(
@@ -534,34 +624,74 @@ class SessionDB:
         Returns:
             匹配的消息记录字典列表。每条记录额外包含 ``rank`` 字段表示相关性。
         """
-        safe_query = _escape_fts5_query(query.strip())
+        raw_query = query.strip()
+        safe_query = _escape_fts5_query(raw_query)
         if not safe_query:
             return []
 
+        # 中文查询：unicode61 分词器把连续中文当一个 token，二元组 OR 无法命中，
+        # 改用 LIKE 子串匹配（单租户消息量小，性能可接受），命中率远高于 FTS5。
+        if _CJK_RE.search(raw_query):
+            return self._search_messages_like(raw_query, session_id, limit)
+
         try:
-            if session_id:
-                cur = self._conn.execute(
-                    """SELECT m.*, fts.rank
-                       FROM messages_fts fts
-                       JOIN messages m ON m.id = fts.rowid
-                       WHERE messages_fts MATCH ? AND m.session_id = ?
-                       ORDER BY fts.rank
-                       LIMIT ?""",
-                    (safe_query, session_id, limit),
-                )
-            else:
-                cur = self._conn.execute(
-                    """SELECT m.*, fts.rank
-                       FROM messages_fts fts
-                       JOIN messages m ON m.id = fts.rowid
-                       WHERE messages_fts MATCH ?
-                       ORDER BY fts.rank
-                       LIMIT ?""",
-                    (safe_query, limit),
-                )
-            return [dict(row) for row in cur.fetchall()]
+            with self._lock:
+                if session_id:
+                    cur = self._conn.execute(
+                        """SELECT m.*, fts.rank
+                           FROM messages_fts fts
+                           JOIN messages m ON m.id = fts.rowid
+                           WHERE messages_fts MATCH ? AND m.session_id = ?
+                           ORDER BY fts.rank
+                           LIMIT ?""",
+                        (safe_query, session_id, limit),
+                    )
+                else:
+                    cur = self._conn.execute(
+                        """SELECT m.*, fts.rank
+                           FROM messages_fts fts
+                           JOIN messages m ON m.id = fts.rowid
+                           WHERE messages_fts MATCH ?
+                           ORDER BY fts.rank
+                           LIMIT ?""",
+                        (safe_query, limit),
+                    )
+                rows = [dict(row) for row in cur.fetchall()]
+            # 中文重排：包含完整查询短语的消息优先（提升精度）
+            if _CJK_RE.search(raw_query):
+                rows = _reorder_by_exact(raw_query, rows)
+            return rows
         except sqlite3.OperationalError as exc:
             logger.warning("FTS 消息搜索失败 (query=%r): %s", safe_query, exc)
+            return []
+
+    def _search_messages_like(self, query: str, session_id: Optional[str], limit: int) -> list[dict]:
+        """中文查询兜底：LIKE 子串匹配，完整短语命中优先重排。"""
+        like = f"%{query}%"
+        try:
+            with self._lock:
+                if session_id:
+                    cur = self._conn.execute(
+                        """SELECT m.*
+                           FROM messages m
+                           WHERE m.content LIKE ? AND m.session_id = ?
+                           ORDER BY m.id DESC
+                           LIMIT ?""",
+                        (like, session_id, limit),
+                    )
+                else:
+                    cur = self._conn.execute(
+                        """SELECT m.*
+                           FROM messages m
+                           WHERE m.content LIKE ?
+                           ORDER BY m.id DESC
+                           LIMIT ?""",
+                        (like, limit),
+                    )
+                rows = [dict(row) for row in cur.fetchall()]
+            return _reorder_by_exact(query, rows)
+        except sqlite3.OperationalError as exc:
+            logger.warning("LIKE 消息搜索失败 (query=%r): %s", query, exc)
             return []
 
     # ── 会话摘要 ──
@@ -578,21 +708,22 @@ class SessionDB:
             - first_message_at: 首条消息时间
             - last_message_at: 末条消息时间
         """
-        cur = self._conn.execute(
-            """SELECT s.*,
-                      COUNT(m.id) as message_count,
-                      MIN(m.created_at) as first_message_at,
-                      MAX(m.created_at) as last_message_at
-               FROM sessions s
-               LEFT JOIN messages m ON m.session_id = s.id
-               WHERE s.id = ?
-               GROUP BY s.id""",
-            (session_id,),
-        )
-        row = cur.fetchone()
-        if row is None:
-            return {}
-        return dict(row)
+        with self._lock:
+            cur = self._conn.execute(
+                """SELECT s.*,
+                          COUNT(m.id) as message_count,
+                          MIN(m.created_at) as first_message_at,
+                          MAX(m.created_at) as last_message_at
+                   FROM sessions s
+                   LEFT JOIN messages m ON m.session_id = s.id
+                   WHERE s.id = ?
+                   GROUP BY s.id""",
+                (session_id,),
+            )
+            row = cur.fetchone()
+            if row is None:
+                return {}
+            return dict(row)
 
     # ── 统计 ──
 

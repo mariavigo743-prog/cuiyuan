@@ -370,6 +370,11 @@ async def read_output(
             detail="定时任务不存在",
         )
 
+    # 路径穿越防御：filename 只取 basename，杜绝 ".." 逃逸到任务输出目录外
+    filename = Path(filename).name
+    if not filename:
+        raise HTTPException(status_code=404, detail="输出文件不存在")
+
     content = store.read_output(job_id, filename)
     if content is None:
         raise HTTPException(

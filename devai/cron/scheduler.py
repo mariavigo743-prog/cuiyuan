@@ -20,6 +20,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from devai.cron.tz import local_fromtimestamp, local_now
+
 from devai.cron.jobs import CronJobStore
 from devai.utils import get_cron_dir
 
@@ -28,6 +30,7 @@ logger = logging.getLogger(__name__)
 TICK_INTERVAL_SECONDS = 60
 TICKER_TIMEOUT_SECONDS = 600  # 单个任务超时（秒）
 LOCK_POLL_INTERVAL = 5  # 等待锁时的轮询间隔（秒）
+LOCK_ACQUIRE_TIMEOUT = 15  # 获取锁的最大等待时间（秒）—— 防止卡死实例阻塞启动
 
 
 # ---------------------------------------------------------------------------
@@ -156,12 +159,22 @@ class CronScheduler:
 
         # 获取跨进程文件锁
         logger.info("CronScheduler 正在获取文件锁: %s", self._lock_path)
+        deadline = time.time() + LOCK_ACQUIRE_TIMEOUT
         while True:
             fd = _acquire_file_lock(self._lock_path)
             if fd is not None:
                 self._lock_fd = fd
                 logger.info("CronScheduler 已获取文件锁")
                 break
+            if time.time() > deadline:
+                # 其他实例持有锁（可能已卡死）。放弃锁让服务照常启动，
+                # 但记录警告 —— 本实例的 cron 调度器不运行。
+                logger.warning(
+                    "等待 cron 锁超时（>%ds），本实例调度器不运行（其他实例持有锁）",
+                    LOCK_ACQUIRE_TIMEOUT,
+                )
+                self._lock_fd = None
+                return
             logger.debug("文件锁被其他进程持有，%ds 后重试...", LOCK_POLL_INTERVAL)
             time.sleep(LOCK_POLL_INTERVAL)
 
@@ -291,6 +304,7 @@ class CronScheduler:
             job: 任务字典。
         """
         job_id = job.get("id", "?")
+        job_name = job.get("name", "")
         result_container: dict[str, Any] = {"success": False, "output": "", "error": ""}
 
         def _target() -> None:
@@ -317,6 +331,9 @@ class CronScheduler:
                 success=False,
                 error=f"任务执行超时 ({self._job_timeout}s)",
             )
+            self._emit_job_hook(
+                job_id, job_name, False, "", f"任务执行超时 ({self._job_timeout}s)",
+            )
             return
 
         # 正常完成
@@ -330,6 +347,36 @@ class CronScheduler:
             output=str(output) if output else "",
             error=str(error) if error else "",
         )
+        # 任务完成 → 触发 cron.complete 钩子（推送结果到 webhook / 消息平台）
+        self._emit_job_hook(job_id, job_name, success, output, error)
+
+    @staticmethod
+    def _emit_job_hook(
+        job_id: str,
+        job_name: str,
+        success: bool,
+        output: str,
+        error: str,
+    ) -> None:
+        """触发 ``cron.complete`` 钩子，便于把任务结果推送到外部。
+
+        用户在 hooks 面板配置 ``cron.complete`` → webhook/command 即可收到
+        任务完成通知（例如企业微信/飞书机器人、Server酱等）。
+        """
+        try:
+            from devai.hooks.store import emit as emit_hook
+
+            emit_hook(
+                "cron.complete",
+                job_id=job_id,
+                job_name=job_name or "",
+                success=bool(success),
+                output=(output or "")[:1000],
+                error=(error or "")[:500],
+                completed_at=local_now().isoformat(),
+            )
+        except Exception:
+            logger.debug("cron.complete 钩子触发失败", exc_info=True)
 
     def _run_job(self, job: dict, result: dict[str, Any]) -> None:
         """实际执行任务逻辑。
@@ -453,7 +500,7 @@ class CronScheduler:
             "running": running,
             "tick_count": tick_count,
             "last_tick_at": (
-                datetime.fromtimestamp(last_tick_at, tz=timezone.utc).isoformat()
+                local_fromtimestamp(last_tick_at).isoformat()
                 if last_tick_at > 0
                 else None
             ),
@@ -479,12 +526,8 @@ class CronScheduler:
             last_ts = self._last_tick_at
 
         if last_ts > 0:
-            last_tick_iso = datetime.fromtimestamp(
-                last_ts, tz=timezone.utc
-            ).isoformat()
-            next_tick_iso = datetime.fromtimestamp(
-                last_ts + self._tick_interval, tz=timezone.utc
-            ).isoformat()
+            last_tick_iso = local_fromtimestamp(last_ts).isoformat()
+            next_tick_iso = local_fromtimestamp(last_ts + self._tick_interval).isoformat()
         else:
             last_tick_iso = None
             next_tick_iso = None

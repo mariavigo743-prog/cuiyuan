@@ -49,6 +49,12 @@ class ContextCompressor(ContextEngine):
         self.protect_first_n = protect_first_n
         self.protect_last_n = protect_last_n
         self.threshold_tokens = int(context_length * threshold)
+        # 状态初始化 —— 否则 update_from_response/should_compress/compress
+        # 首次调用 AttributeError（历史 bug：压缩三端全失效的根因之一）
+        self.last_prompt_tokens: int = 0
+        self.last_completion_tokens: int = 0
+        self.last_total_tokens: int = 0
+        self.compression_count: int = 0
 
     def update_from_response(self, usage: dict[str, Any]) -> None:
         """更新 token 统计。"""
@@ -58,9 +64,17 @@ class ContextCompressor(ContextEngine):
         )
         self.last_total_tokens = usage.get("total_tokens", 0)
 
-    def should_compress(self) -> bool:
-        """检查是否需要压缩。"""
-        return self.last_prompt_tokens > self.threshold_tokens
+    def should_compress(self, current_tokens: Optional[int] = None,
+                        context_length: Optional[int] = None) -> bool:
+        """检查是否需要压缩。
+
+        兼容两种调用方式：
+        - 无参：基于内部统计（last_prompt_tokens）
+        - 带参（current_tokens / context_length）：由调用方估算，覆盖内部状态
+        """
+        tokens = self.last_prompt_tokens if current_tokens is None else int(current_tokens)
+        length = self.context_length if context_length is None else int(context_length)
+        return tokens > int(length * self.threshold_percent)
 
     def _estimate_tokens(self, messages: list[dict]) -> int:
         """粗略估算消息列表的 token 数（~4 chars/token）。"""
@@ -119,7 +133,7 @@ class ContextCompressor(ContextEngine):
         策略:
         1. 保护头部 N 条消息（含系统提示词上下文）
         2. 保护尾部 N 条消息（最近的关键交互）
-        3. 中间部分对话生成摘要
+        3. 中间部分对话生成摘要（优先 LLM，失败回退规则提取）
         4. 替换为摘要消息
         """
         if len(messages) <= self.protect_first_n + self.protect_last_n + 5:
@@ -140,8 +154,10 @@ class ContextCompressor(ContextEngine):
             len(tail),
         )
 
-        # 生成摘要（同步简化版本：取关键行拼接）
-        summary_text = self._generate_summary(middle)
+        # 生成摘要：优先 LLM 摘要（语义保留），失败回退规则提取
+        summary_text = await self._llm_summarize(middle)
+        if not summary_text:
+            summary_text = self._generate_summary(middle)
 
         # 构建摘要消息
         summary_message = {
@@ -161,6 +177,54 @@ class ContextCompressor(ContextEngine):
         )
 
         return head + [summary_message] + tail
+
+    async def _llm_summarize(self, middle: list[dict]) -> str:
+        """用 LLM 生成对话摘要（语义保留）。
+
+        复用统一 litellm 引擎的 DeepSeek 配置。失败或未配置时返回空串，
+        由调用方回退到规则提取。
+
+        Returns:
+            摘要文本；失败返回空串。
+        """
+        import os
+
+        try:
+            from litellm import acompletion
+
+            api_key = os.environ.get("LLM_API_KEY", "") or os.environ.get("DEEPSEEK_API_KEY", "")
+            base_url = (
+                os.environ.get("LLM_BASE_URL", "")
+                or os.environ.get("DEEPSEEK_BASE_URL", "")
+                or "https://api.deepseek.com/v1"
+            )
+            model = (
+                os.environ.get("LLM_MODEL", "")
+                or os.environ.get("DEEPSEEK_MODEL", "")
+                or "deepseek-chat"
+            )
+            if not api_key:
+                return ""
+
+            prompt = self._build_summary_prompt(middle)
+            resp = await acompletion(
+                model=f"openai/{model}",
+                api_key=api_key,
+                api_base=base_url,
+                messages=[
+                    {"role": "system", "content": "你是对话摘要助手。只输出结构化摘要，不添加对话。"},
+                    {"role": "user", "content": prompt},
+                ],
+                max_tokens=2048,
+                stream=False,
+            )
+            if resp and resp.choices:
+                text = (resp.choices[0].message.content or "").strip()
+                if len(text) > 20:
+                    return text
+        except Exception as e:
+            logger.debug("LLM 摘要失败，回退规则提取: %s", e)
+        return ""
 
     def _generate_summary(self, middle: list[dict]) -> str:
         """生成中间对话的摘要。

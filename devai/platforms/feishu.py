@@ -25,6 +25,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import threading
 import time
 from typing import Any, Optional
 
@@ -126,6 +127,13 @@ class FeishuAdapter(BasePlatformAdapter):
         self._ws_reconnect_delay: float = 1.0
         self._ws_max_reconnect_delay: float = 60.0
 
+        # 官方 SDK 长连接（lark-oapi ws.Client）—— 正确端点 /callback/ws/endpoint，
+        # 取代手写的 /event/v1/ws/connection/open（404）。SDK 内部处理 protobuf
+        # 帧、ping、自动重连。start() 是阻塞的，放独立线程跑。
+        self._ws_client: Optional[Any] = None
+        self._ws_thread: Optional[threading.Thread] = None
+        self._ws_ready: threading.Event = threading.Event()
+
         # 事件处理
         self._event_handler: Optional[Any] = None
         self._event_queue: asyncio.Queue[MessageEvent] = asyncio.Queue(maxsize=1000)
@@ -155,7 +163,7 @@ class FeishuAdapter(BasePlatformAdapter):
         return self._http
 
     async def connect(self) -> bool:
-        """获取 tenant_access_token，建立 WebSocket 连接。
+        """获取 tenant_access_token，建立飞书长连接（官方 SDK ws.Client）。
 
         Returns:
             True 表示连接成功。
@@ -163,60 +171,114 @@ class FeishuAdapter(BasePlatformAdapter):
         if self._connected:
             return True
 
+        # 已有 SDK 线程在跑（重连中）：复用，不新建（避免重复连接占配额）
+        if self._ws_thread and self._ws_thread.is_alive():
+            self._connected = self._ws_ready.is_set()
+            return self._connected
+
         try:
             await self._create_http_client()
 
-            # 获取 token
+            # 获取 token（发消息需要）
             token = await self._get_tenant_access_token()
             if not token:
                 logger.error("飞书适配器连接失败：无法获取 tenant_access_token")
                 return False
 
-            # 获取 WebSocket 连接地址
-            ws_result = await self._get_ws_connection_url()
-            if not ws_result:
-                logger.warning(
-                    "飞书适配器：无法获取 WebSocket 连接地址，"
-                    "将在 webhook 模式下运行（需要配置回调 URL）"
-                )
-                self._connected = True
-                logger.info("飞书适配器已连接 (webhook 模式)")
-                return True
+            # 官方 SDK 长连接。lark-oapi 必须在非 async 上下文预先 import
+            # （runner.py 顶层已预热），此处拿到的是已缓存模块。
+            import lark_oapi as lark
 
-            self._ws_url = ws_result
+            def _on_event(data: Any) -> None:
+                """SDK 同步回调（在 SDK 线程）→ 复用 async _handle_event。"""
+                try:
+                    event_dict = getattr(data, "event", None) or {}
+                    if event_dict:
+                        coro = self._handle_event(event_dict)
+                        from lark_oapi.ws import client as _ws_mod
+                        asyncio.run_coroutine_threadsafe(coro, _ws_mod.loop)
+                except Exception:
+                    logger.debug("飞书 SDK 事件处理失败", exc_info=True)
 
-            # 在后台启动 WebSocket 监听任务
-            self._ws_task = asyncio.create_task(self._ws_listen())
-            self._connected = True
-            logger.info("飞书适配器已连接 (WebSocket 模式)")
+            # 同时注册 p1/p2 两个 schema 的处理器：飞书新应用默认推送 v2 事件
+            # （payload 带 schema+header，event_key=p2.im.message.receive_v1），
+            # 旧应用用 v1（event_key=p1...）。只注册 p1 会报
+            # "processor not found, type: im.message.receive_v1"。
+            handler = (
+                lark.EventDispatcherHandler.builder("", "")
+                .register_p1_customized_event("im.message.receive_v1", _on_event)
+                .register_p2_customized_event("im.message.receive_v1", _on_event)
+                .build()
+            )
+            client = lark.ws.Client(
+                self.app_id,
+                self.app_secret,
+                event_handler=handler,
+                auto_reconnect=True,
+            )
+            self._ws_client = client
+            self._ws_ready.clear()
+
+            # start() 阻塞（内部 run_until_complete），放独立线程
+            self._ws_thread = threading.Thread(
+                target=self._run_sdk_client, args=(client,), daemon=True,
+                name="feishu-ws-sdk",
+            )
+            self._ws_thread.start()
+
+            # 等待首次连接成功（SDK 内部 _conn 建立）。至多 15 秒。
+            for _ in range(30):
+                if getattr(client, "_conn", None) is not None:
+                    self._connected = True
+                    self._ws_ready.set()
+                    logger.info("飞书适配器已连接 (WebSocket 长连接)")
+                    return True
+                time.sleep(0.5)
+
+            logger.warning(
+                "飞书适配器连接超时（SDK 后台仍会重连）。凭据: app_id=%s",
+                self.app_id[:8],
+            )
+            self._connected = True  # 乐观：SDK 自动重连，事件到达即工作
             return True
 
         except Exception as exc:
             logger.error("飞书适配器连接失败: %s", exc)
             return False
 
+    def _run_sdk_client(self, client: Any) -> None:
+        """后台线程跑 SDK start()（含自动重连）。"""
+        try:
+            client.start()
+        except Exception as exc:
+            # disconnect() 停 loop 时 start() 会抛 "Event loop stopped"，属正常关闭
+            if not self._ws_ready.is_set() and not self._connected:
+                logger.debug("飞书 SDK 长连接线程正常退出: %s", exc)
+            else:
+                logger.error("飞书 SDK 长连接线程退出: %s", exc)
+
     async def disconnect(self) -> None:
-        """断开连接，停止 WebSocket 并释放资源。"""
+        """断开连接，停止 SDK 长连接线程并释放资源。"""
         self._connected = False
+        self._ws_ready.clear()
 
-        # 取消 WebSocket 任务
-        if self._ws_task and not self._ws_task.done():
-            self._ws_task.cancel()
+        # 停止 SDK 长连接：关闭连接并停掉其 event loop
+        if self._ws_client is not None:
             try:
-                await self._ws_task
-            except asyncio.CancelledError:
-                pass
+                from lark_oapi.ws import client as _ws_mod
+                cli = self._ws_client
+                if getattr(cli, "_conn", None) is not None:
+                    asyncio.run_coroutine_threadsafe(
+                        cli._disconnect(), _ws_mod.loop,
+                    ).result(timeout=5)
+                _ws_mod.loop.call_soon_threadsafe(_ws_mod.loop.stop)
             except Exception:
-                pass
-            self._ws_task = None
+                logger.debug("停止飞书 SDK 连接时出错", exc_info=True)
+            self._ws_client = None
 
-        # 关闭 WebSocket
-        if self._ws is not None:
-            try:
-                await self._ws.close()
-            except Exception:
-                pass
-            self._ws = None
+        if self._ws_thread and self._ws_thread.is_alive():
+            self._ws_thread.join(timeout=5)
+            self._ws_thread = None
 
         # 关闭 HTTP 客户端
         if self._http is not None:
@@ -815,6 +877,8 @@ class FeishuAdapter(BasePlatformAdapter):
             "msg_type": "text",
             "content": json.dumps({"text": content}, ensure_ascii=False),
         }
+        # 飞书 /im/v1/messages 必须带 receive_id_type，否则报错
+        params = {"receive_id_type": self._guess_receive_id_type(target)}
 
         if reply_to:
             return await self._api_post(
@@ -822,7 +886,7 @@ class FeishuAdapter(BasePlatformAdapter):
                 body,
             )
         else:
-            return await self._api_post(FEISHU_SEND_MSG_URL, body)
+            return await self._api_post(FEISHU_SEND_MSG_URL, body, params=params)
 
     async def send_markdown_message(
         self,
@@ -883,6 +947,7 @@ class FeishuAdapter(BasePlatformAdapter):
             "msg_type": "interactive",
             "content": json.dumps(card, ensure_ascii=False),
         }
+        params = {"receive_id_type": self._guess_receive_id_type(target)}
 
         if reply_to:
             return await self._api_post(
@@ -890,7 +955,7 @@ class FeishuAdapter(BasePlatformAdapter):
                 body,
             )
         else:
-            return await self._api_post(FEISHU_SEND_MSG_URL, body)
+            return await self._api_post(FEISHU_SEND_MSG_URL, body, params=params)
 
     async def send_card(
         self,
@@ -916,6 +981,7 @@ class FeishuAdapter(BasePlatformAdapter):
             "msg_type": "interactive",
             "content": json.dumps(card, ensure_ascii=False),
         }
+        params = {"receive_id_type": self._guess_receive_id_type(target)}
 
         if reply_to:
             return await self._api_post(
@@ -923,7 +989,7 @@ class FeishuAdapter(BasePlatformAdapter):
                 body,
             )
         else:
-            return await self._api_post(FEISHU_SEND_MSG_URL, body)
+            return await self._api_post(FEISHU_SEND_MSG_URL, body, params=params)
 
     async def send_image(
         self,
@@ -954,7 +1020,8 @@ class FeishuAdapter(BasePlatformAdapter):
                 "msg_type": "image",
                 "content": json.dumps({"image_key": image_key}, ensure_ascii=False),
             }
-            return await self._api_post(FEISHU_SEND_MSG_URL, body)
+            params = {"receive_id_type": self._guess_receive_id_type(target)}
+            return await self._api_post(FEISHU_SEND_MSG_URL, body, params=params)
 
         except Exception as exc:
             logger.error("发送飞书图片失败: %s", exc)
@@ -1125,11 +1192,29 @@ class FeishuAdapter(BasePlatformAdapter):
     # API 调用基础设施
     # ══════════════════════════════════════════════════════════════════
 
+    def _guess_receive_id_type(self, target: str) -> str:
+        """根据接收者 ID 前缀推断飞书 receive_id_type。
+
+        飞书 /im/v1/messages 发送接口必须传 ``receive_id_type`` query 参数，
+        缺失会返回错误。ID 前缀约定：``oc_``=chat_id，``ou_``=open_id，
+        ``ui_``=user_id，其余默认 open_id。
+        """
+        if not target:
+            return "open_id"
+        if target.startswith("oc_"):
+            return "chat_id"
+        if target.startswith("ou_"):
+            return "open_id"
+        if target.startswith("ui_"):
+            return "user_id"
+        return "open_id"
+
     async def _api_post(
         self,
         url: str,
         payload: dict,
         max_retries: Optional[int] = None,
+        params: Optional[dict] = None,
     ) -> SendResult:
         """向飞书 API 发送 POST 请求。
 
@@ -1137,6 +1222,7 @@ class FeishuAdapter(BasePlatformAdapter):
             url: API 地址。
             payload: 请求体。
             max_retries: 最大重试次数。
+            params: 可选 query 参数（如 receive_id_type）。
 
         Returns:
             SendResult 结果。
@@ -1157,6 +1243,7 @@ class FeishuAdapter(BasePlatformAdapter):
                         "Authorization": f"Bearer {token}",
                         "Content-Type": "application/json; charset=utf-8",
                     },
+                    params=params,
                     json=payload,
                 )
                 response.raise_for_status()
@@ -1584,10 +1671,11 @@ class FeishuAdapter(BasePlatformAdapter):
             return user_id in self.allowed_users
         elif policy == "paired":
             try:
-                from devai.auth.pairing import is_paired
-                return is_paired("feishu", user_id)
-            except ImportError:
-                logger.warning("配对模块不可用，默认拒绝")
+                from devai.auth.pairing import PairingStore
+                from devai.utils import get_auth_dir
+                return PairingStore(get_auth_dir()).is_approved("feishu", user_id)
+            except Exception:
+                logger.warning("配对检查异常，默认拒绝", exc_info=True)
                 return False
 
         return True

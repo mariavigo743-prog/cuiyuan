@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+from devai.cron.tz import get_local_tz, local_now
 from devai.utils import atomic_replace, load_json, save_json
 
 logger = logging.getLogger(__name__)
@@ -117,8 +118,8 @@ def _next_cron_time(cron_expr: str, from_time: Optional[datetime] = None) -> dat
 
     minute_field, hour_field, dom_field, month_field, dow_field = parts
 
-    current = from_time if from_time else datetime.now(timezone.utc)
-    current = current.replace(tzinfo=timezone.utc) + timedelta(minutes=1)
+    current = from_time if from_time else local_now()
+    current = current + timedelta(minutes=1)
     current = current.replace(second=0, microsecond=0)
 
     for _ in range(_MAX_CRON_ITERATIONS):
@@ -145,13 +146,14 @@ def _next_interval_time(interval_seconds: int, from_time: Optional[datetime] = N
 
     Args:
         interval_seconds: 秒数间隔。
-        from_time: 起始时间。默认为当前 UTC。
+        from_time: 起始时间。默认为当前本地时间。
 
     Returns:
-        下次触发的 datetime。
+        下次触发的 datetime（保持 from_time 的时区）。
     """
-    base = from_time if from_time else datetime.now(timezone.utc)
-    return base.replace(tzinfo=timezone.utc) + timedelta(seconds=interval_seconds)
+    if from_time is not None:
+        return from_time + timedelta(seconds=interval_seconds)
+    return local_now() + timedelta(seconds=interval_seconds)
 
 
 # ---------------------------------------------------------------------------
@@ -268,7 +270,7 @@ class CronJobStore:
         Raises:
             ValueError: 调度类型不支持。
         """
-        now = datetime.now(timezone.utc)
+        now = local_now()
         job_id = uuid.uuid4().hex[:12]
 
         # 计算首次运行时间
@@ -351,7 +353,7 @@ class CronJobStore:
             "name", "description", "prompt", "schedule",
             "delivery", "enabled", "max_retries",
         }
-        now = datetime.now(timezone.utc)
+        now = local_now()
 
         with self._lock:
             jobs = self._load_jobs()
@@ -402,7 +404,7 @@ class CronJobStore:
         Returns:
             到期任务字典列表。
         """
-        now = datetime.now(timezone.utc)
+        now = local_now()
         jobs = self._load_jobs()
         due: list[dict] = []
 
@@ -416,9 +418,9 @@ class CronJobStore:
 
             try:
                 next_run = datetime.fromisoformat(next_run_str)
-                # 确保时区感知
+                # 确保时区感知：无 tzinfo 的旧数据（历史 UTC 存储）补本地时区
                 if next_run.tzinfo is None:
-                    next_run = next_run.replace(tzinfo=timezone.utc)
+                    next_run = next_run.replace(tzinfo=get_local_tz())
             except (ValueError, TypeError):
                 logger.warning(
                     "任务 %s 的 next_run_at 无效: %s",
@@ -449,7 +451,7 @@ class CronJobStore:
             output: 输出文本。
             error: 错误信息（失败时）。
         """
-        now = datetime.now(timezone.utc)
+        now = local_now()
 
         with self._lock:
             jobs = self._load_jobs()
