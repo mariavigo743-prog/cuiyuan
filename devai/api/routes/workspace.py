@@ -16,10 +16,12 @@ from __future__ import annotations
 
 import logging
 import os
+import string
 from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from devai.api.deps import get_current_user
 
@@ -41,11 +43,35 @@ _IGNORED_DIRS = {
 _MAX_PREVIEW_BYTES = 200_000
 
 
-def _safe_resolve(path: str) -> Path:
-    """解析路径并确保在工作区内（防路径穿越）。"""
-    target = (WORKSPACE_ROOT / path).resolve()
+def _workspace_root_for(user: dict) -> Path:
+    """当前会话的工作目录根。
+
+    Claude Code 式工作文件夹：会话设了 workspace_dir → 用该目录为根；
+    否则回退进程 cwd。从会话 metadata.workspace_dir 读取（由 set-root 写入）。
+    """
     try:
-        target.relative_to(WORKSPACE_ROOT)
+        from devai.api.deps import get_session_store
+
+        conv_id = (user or {}).get("conversation_id", "")
+        if conv_id:
+            store = get_session_store()
+            conv = store.get_conversation(conv_id)
+            ws = store.get_conversation_workspace_dir(conv) if conv else None
+            if ws:
+                p = Path(ws).expanduser().resolve()
+                if p.is_dir():
+                    return p
+    except Exception:
+        pass
+    return WORKSPACE_ROOT
+
+
+def _safe_resolve(path: str, root: Optional[Path] = None) -> Path:
+    """解析路径并确保在指定根内（防路径穿越）。"""
+    base = root or WORKSPACE_ROOT
+    target = (base / path).resolve()
+    try:
+        target.relative_to(base)
     except ValueError:
         raise HTTPException(status_code=400, detail="路径超出工作区")
     return target
@@ -62,7 +88,8 @@ async def list_tree(
         ``{"path", "entries": [{"name", "type", "path", "size", "mtime"}, ...]}``
         type ∈ dir / file。
     """
-    target = _safe_resolve(path)
+    root = _workspace_root_for(user)
+    target = _safe_resolve(path, root)
     if not target.is_dir():
         raise HTTPException(status_code=404, detail="目录不存在")
 
@@ -74,7 +101,7 @@ async def list_tree(
                 continue
             if child.is_dir() and child.name in _IGNORED_DIRS:
                 continue
-            rel = str(child.relative_to(WORKSPACE_ROOT)).replace("\\", "/")
+            rel = str(child.relative_to(root)).replace("\\", "/")
             if child.is_dir():
                 entries.append({"name": child.name, "type": "dir", "path": rel, "size": 0})
             else:
@@ -89,7 +116,7 @@ async def list_tree(
     except OSError as e:
         raise HTTPException(status_code=500, detail=f"读取目录失败: {e}")
 
-    return {"path": path, "root": str(WORKSPACE_ROOT), "entries": entries}
+    return {"path": path, "root": str(root), "entries": entries}
 
 
 @router.get("/file", summary="读取工作区文本文件")
@@ -102,7 +129,8 @@ async def read_file(
     Returns:
         ``{"path", "name", "content", "truncated"}``
     """
-    target = _safe_resolve(path)
+    root = _workspace_root_for(user)
+    target = _safe_resolve(path, root)
     if not target.is_file():
         raise HTTPException(status_code=404, detail="文件不存在")
 
@@ -137,3 +165,123 @@ def _fmt_size(n: int) -> str:
     if n >= 1024:
         return f"{n / 1024:.1f} KB"
     return f"{n} B"
+
+
+# ── 会话工作目录（Claude Code 式工作文件夹） ─────────────────────────────────
+
+
+class WorkspaceRootBody(BaseModel):
+    """设置会话工作目录的请求。"""
+
+    path: str = Field(..., min_length=1, description="工作目录绝对路径")
+    conversation_id: str = Field(..., min_length=1, description="会话 ID")
+
+
+@router.post("/set-root", summary="设置会话工作目录")
+async def set_workspace_root(
+    body: WorkspaceRootBody,
+    user: dict = Depends(get_current_user),
+):
+    """把会话的工作目录设为指定文件夹（Claude Code 式）。
+
+    后续该会话内：workspace 树/文件预览根、read_file/write_file 相对路径、
+    bash 默认目录都基于此目录。持久化到会话 metadata.workspace_dir。
+
+    Args:
+        body.path: 目标目录绝对路径（必须存在）。
+        body.conversation_id: 会话 ID。
+
+    Returns:
+        ``{"success", "root", "conversation_id"}``
+    """
+    p = Path(body.path).expanduser().resolve()
+    if not p.is_dir():
+        raise HTTPException(status_code=400, detail=f"目录不存在: {p}")
+
+    try:
+        from devai.api.deps import get_session_store
+
+        store = get_session_store()
+        conv = store.get_conversation(body.conversation_id)
+        if conv is None:
+            raise HTTPException(status_code=404, detail="会话不存在")
+        ok = store.set_conversation_workspace_dir(body.conversation_id, str(p))
+        if not ok:
+            raise HTTPException(status_code=500, detail="保存工作目录失败")
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"设置工作目录失败: {e}")
+
+    # 同步状态栏会话级 cwd（让 agent 的工具相对路径立刻生效）
+    try:
+        from devai.agent.status_bar import status_bar
+        status_bar.set_cwd(body.conversation_id, str(p))
+    except Exception:
+        pass
+
+    logger.info("会话 %s 工作目录 → %s", body.conversation_id, p)
+    return {"success": True, "root": str(p), "conversation_id": body.conversation_id}
+
+
+@router.get("/root", summary="读取会话工作目录")
+async def get_workspace_root(
+    conversation_id: str = Query(..., description="会话 ID"),
+    user: dict = Depends(get_current_user),
+):
+    """读取会话当前工作目录（未设置返回进程 cwd）。"""
+    root = _workspace_root_for({**user, "conversation_id": conversation_id})
+    return {"root": str(root), "conversation_id": conversation_id}
+
+
+# ── 工作目录选择器（会话内浏览任意磁盘目录挑文件夹） ──────────────────────────
+
+
+@router.get("/drives", summary="列出可用磁盘盘符")
+async def list_drives(user: dict = Depends(get_current_user)):
+    """Windows 返回可用盘符（C:/、D:/…），POSIX 返回根目录 /。"""
+    if os.name == "nt":
+        drives = [f"{c}:/" for c in string.ascii_uppercase if os.path.exists(f"{c}:\\")]
+    else:
+        drives = ["/"]
+    return {"drives": drives}
+
+
+@router.get("/fs-tree", summary="列出任意目录（工作目录选择器）")
+async def fs_tree(
+    path: str = Query("", description="绝对路径，空=根/盘符选择"),
+    user: dict = Depends(get_current_user),
+):
+    """列出指定绝对目录的一层内容（供会话内工作目录选择器浏览）。
+
+    与 /tree 不同，这里不限制在工作区内——允许浏览任意目录以便用户
+    挑一个会话工作目录。仅只读列出，忽略隐藏目录与常见大目录。
+    """
+    if not path:
+        return {"path": "", "entries": []}
+    target = Path(path).expanduser().resolve()
+    if not target.is_dir():
+        raise HTTPException(status_code=404, detail="目录不存在")
+
+    entries = []
+    try:
+        for child in sorted(target.iterdir(), key=lambda p: (p.is_file(), p.name.lower())):
+            if child.name.startswith("."):
+                continue
+            if child.is_dir() and child.name in _IGNORED_DIRS:
+                continue
+            if child.is_dir():
+                entries.append({"name": child.name, "type": "dir", "path": str(child)})
+            else:
+                try:
+                    size = child.stat().st_size
+                except OSError:
+                    size = 0
+                entries.append({
+                    "name": child.name, "type": "file", "path": str(child),
+                    "size": size, "size_fmt": _fmt_size(size),
+                })
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=f"读取目录失败: {e}")
+
+    return {"path": str(target), "entries": entries}

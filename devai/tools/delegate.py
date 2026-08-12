@@ -19,7 +19,15 @@ DELEGATE_BLOCKED_TOOLS = frozenset([
     "delegate_task",
     "clarify",
     "memory",
+    "send_message",
+    "screen_takeover",
+    "screen_stop_takeover",
 ])
+
+# 单批最大并行子代理数（Hermes max_concurrent_children 借鉴）——防一次性扇出过多
+MAX_CONCURRENT_CHILDREN = 3
+# 单条子代理 summary 上限（防 N 条 summary 撑爆父窗口）
+MAX_SUMMARY_CHARS = 24000
 
 
 class SubagentRunner:
@@ -78,29 +86,72 @@ _subagent_runner = SubagentRunner()
 
 
 async def delegate_task(
-    task: str,
+    task: Optional[str] = None,
     context: Optional[str] = None,
     tools: Optional[List[str]] = None,
+    tasks: Optional[List[dict]] = None,
 ) -> dict:
     """将子任务委托给独立的子代理处理。
 
-    子代理有独立的上下文窗口，可以与父代理并行执行。
-    父代理收到子代理的结果摘要。
+    子代理有独立的上下文窗口，可以并行执行。父代理收到子代理的结果摘要。
 
     Args:
-        task: 委托的任务描述 (必需，需足够详细)。
-        context: 额外的上下文信息 (可选，如相关文件路径、背景等)。
-        tools: 子代理可使用的工具名称列表。若为 None，继承父代理工具集
+        task: 单任务描述。**与 tasks 二选一**（都传时用 tasks）。
+        tasks: 批量并行任务列表，每项 ``{"task": str, "context": str?, "tools": [str]?}``。
+               适合把一个大任务拆成多个独立子任务并行。
+        context: 单任务的额外上下文（可选，如相关文件路径、背景等）。
+        tools: 单任务子代理可用的工具名称列表。若为 None，继承父代理工具集
                (但自动排除 DELEGATE_BLOCKED_TOOLS)。
 
     Returns:
         {
             "success": bool,
             "task_id": str,
-            "result": str (任务结果摘要),
+            "result": str (任务结果摘要/多条摘要合并),
             "error": str (仅在失败时),
         }
     """
+    # ── 批量并行模式（tasks 数组）──
+    if tasks:
+        if not isinstance(tasks, list) or not tasks:
+            return tool_error("tasks 必须是非空数组，每项含 task")
+        # 并发护栏：一次最多 MAX_CONCURRENT_CHILDREN 个，超出排队
+        sem = asyncio.Semaphore(MAX_CONCURRENT_CHILDREN)
+
+        async def _run_one(item: dict) -> dict:
+            t = (item.get("task") or "").strip()
+            if not t:
+                return {"success": False, "result": "子任务描述为空"}
+            safe = None
+            item_tools = item.get("tools")
+            if item_tools:
+                safe = [x for x in item_tools if x not in DELEGATE_BLOCKED_TOOLS]
+            async with sem:
+                return await _subagent_runner.run(
+                    task=t,
+                    context=item.get("context"),
+                    tools=safe,
+                )
+
+        results = await asyncio.gather(*[_run_one(i) for i in tasks])
+        # 合并各子代理 summary（按任务顺序），单条超限截断防撑爆父窗口
+        parts: list[str] = []
+        all_ok = True
+        for i, res in enumerate(results, 1):
+            text = (res.get("result") or "") if isinstance(res, dict) else str(res)
+            if len(text) > MAX_SUMMARY_CHARS:
+                text = text[:MAX_SUMMARY_CHARS] + "…(已截断)"
+            if not (isinstance(res, dict) and res.get("success")):
+                all_ok = False
+            parts.append(f"【子任务{i}】\n{text}")
+        return {
+            "success": all_ok,
+            "task_id": f"sub_{uuid.uuid4().hex[:8]}",
+            "result": "\n\n".join(parts),
+            "count": len(results),
+        }
+
+    # ── 单任务模式 ──
     if not task or not task.strip():
         return tool_error("Task description cannot be empty")
 
@@ -161,21 +212,46 @@ registry.register(
     {
         "name": "delegate_task",
         "description": (
-            "将子任务委托给独立的子代理并行处理。"
-            "子代理有独立的上下文，结果以摘要形式返回。"
-            "适合用于可并行的研究任务、代码搜索等。"
+            "将子任务委托给独立的子代理处理——每个子代理有独立的上下文窗口，"
+            "可并行执行，只把最终摘要返回给你。\n\n"
+            "**批量并行（推荐）**：有多个独立子任务时，**务必放在同一个 `tasks` 数组里**，"
+            "一次调用即所有子代理同时并行执行（结果按序合并返回）。"
+            "**绝不要分成多次 delegate_task 调用**——那会变成顺序执行。"
+            "互不依赖的研究/搜索/代码调查最合适。\n\n"
+            "**何时用（自动委托）**：\n"
+            "- 一个大任务能拆成 2 个以上互不依赖的子任务，可并行\n"
+            "- 子任务需要大量中间过程（读很多文件/搜索很多次），会淹没你的上下文\n"
+            "- 推理密集、可独立完成的子任务\n\n"
+            "**何时不用**：\n"
+            "- 单步机械操作——直接用对应工具\n"
+            "- 单个工具调用——直接调用\n"
+            "- 需要用户交互的任务——子代理不能提问\n"
+            "- 需持久运行的任务——用 cronjob\n"
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "task": {
                     "type": "string",
-                    "description": "委托的任务描述。需足够详细以便子代理独立完成。",
+                    "description": "单任务描述，需足够详细以便子代理独立完成。与 tasks 二选一。",
+                },
+                "tasks": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "task": {"type": "string", "description": "该子任务描述"},
+                            "context": {"type": "string", "description": "该子任务额外上下文"},
+                            "tools": {"type": "array", "items": {"type": "string"}, "description": "可用工具名列表"},
+                        },
+                        "required": ["task"],
+                    },
+                    "description": "批量并行子任务列表（2-3 个独立任务最合适，最多 3 个并行）",
                 },
                 "context": {
                     "type": "string",
                     "description": (
-                        "额外的上下文信息，如相关文件路径、当前发现、"
+                        "单任务的额外上下文信息，如相关文件路径、当前发现、"
                         "需注意的约束条件等。"
                     ),
                 },
@@ -184,13 +260,13 @@ registry.register(
                     "items": {"type": "string"},
                     "description": (
                         "子代理可使用的工具名称列表。"
-                        "若省略，使用默认工具集 (自动排除 delegate_task/memory/clarify)。"
+                        "若省略，使用默认工具集 (自动排除 delegate_task/memory/clarify 等)。"
                     ),
                 },
             },
-            "required": ["task"],
+            "required": [],
         },
     },
     delegate_task,
-    description="将子任务委托给独立的子代理",
+    description="将子任务委托给独立的子代理并行处理",
 )

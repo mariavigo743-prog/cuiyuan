@@ -96,8 +96,8 @@ def test_rank_entries_hot_first(tmp_path):
     assert ranked[1]["weight"] == 1
 
 
-def test_cold_memory_decay(tmp_path):
-    """冷记忆降权：90 天未访问 → [冷记忆] 标注 + 排最后。"""
+def test_cold_memory_not_injected(tmp_path):
+    """P1 冷记忆可召回：90 天未访问的冷记忆不注入系统提示词，但仍可被搜索召回。"""
     store, meta = _make_stores(tmp_path)
     store.add("memory", "最近用过的记忆")
     store.add("memory", "三个月前的旧记忆")
@@ -114,13 +114,16 @@ def test_cold_memory_decay(tmp_path):
     store, meta = _make_stores(tmp_path)
 
     text = store.build_system_prompt_text()
-    assert "[冷记忆]" in text, "冷记忆应被标注"
-    # 冷记忆排在热记忆之后
-    assert text.index("三个月前") > text.index("最近用过"), "冷记忆应排最后"
+    assert "三个月前" not in text, "冷记忆不应注入系统提示词（省 token/信噪比）"
+    assert "最近用过" in text, "热记忆应注入"
+
+    # 冷记忆仍可经 memory_search 召回
+    results = store.search("三个月")
+    assert any("三个月前" in r["content"] for r in results), "冷记忆应可被搜索召回"
 
 
 def test_pinned_memory_not_cold(tmp_path):
-    """pinned 记忆不降权。"""
+    """pinned 记忆不降权（仍注入系统提示词）。"""
     store, meta = _make_stores(tmp_path)
     store.add("memory", "固定的重要记忆")
     store.save_to_disk()
@@ -135,7 +138,8 @@ def test_pinned_memory_not_cold(tmp_path):
 
     store, meta = _make_stores(tmp_path)
     text = store.build_system_prompt_text()
-    assert "[冷记忆]" not in text, "pinned 记忆不应降权"
+    assert "固定的重要记忆" in text, "pinned 记忆不应被排除注入"
+    assert "[冷记忆]" not in text, "冷记忆标注已移除（改为不注入）"
 
 
 def test_meta_weight_pin_persistence(tmp_path):

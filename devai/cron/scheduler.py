@@ -390,8 +390,16 @@ class CronScheduler:
         if self._executor is not None:
             # 使用外部注入的执行器
             output = self._executor(job)
+            text = str(output) if output else ""
+            # executor 约定：返回 "[执行失败: ...]" 前缀视为失败
+            # （否则 executor 内部报错会被当成成功，前端显示错误但标记成功）
+            if text.startswith("[执行失败") or text.startswith("[执行超时]"):
+                result["success"] = False
+                result["output"] = ""
+                result["error"] = text
+                return
             result["success"] = True
-            result["output"] = str(output) if output else ""
+            result["output"] = text
             return
 
         # 默认行为：尝试通过 asyncio 运行 _execute_job_async
@@ -464,6 +472,52 @@ class CronScheduler:
                 "或继承 CronScheduler 并覆盖 _execute_job_async() 方法。"
             ),
         }
+
+    # ── 手动触发 ──────────────────────────────────────────
+
+    def run_job_now(self, job: dict, store: Optional[Any] = None) -> dict[str, Any]:
+        """手动立即运行一个定时任务（同步，等待结果）。
+
+        复用 _run_job 的执行管线（注入的 executor 或 asyncio 回退），
+        返回任务执行结果。用于前端"立即运行"按钮。
+
+        与自动 tick 一致：完成后也调用 mark_completed（更新 last_run_at /
+        历史 / 触发 cron.complete 钩子），并处理 [SILENT] 静默标记。
+
+        Args:
+            job: 任务字典。
+            store: 可选，任务所属的 CronJobStore（多租户下必须传入租户 store，
+                否则 mark_completed 写到全局 default store 找不到任务）。
+
+        Returns:
+            ``{"success": bool, "output": str, "error": str, "silent": bool}``
+        """
+        result: dict[str, Any] = {"success": False, "output": "", "error": "", "silent": False}
+        try:
+            self._run_job(job, result)
+        except Exception as exc:
+            logger.exception("手动运行任务失败: %s", job.get("id"))
+            result["success"] = False
+            result["error"] = str(exc)
+
+        # [SILENT] 静默抑制：agent 返回该标记时不投递/不当作有内容
+        output = result.get("output") or ""
+        if "[SILENT]" in output:
+            result["silent"] = True
+            result["output"] = ""
+
+        # 记录历史（与自动 tick 一致）——用调用方传入的 store（多租户）
+        try:
+            target = store or self._store
+            target.mark_completed(
+                job.get("id", ""),
+                success=result.get("success", False),
+                output=output,
+                error=result.get("error", "") or ("" if result.get("success") else "执行失败"),
+            )
+        except Exception:
+            logger.debug("手动运行记录历史失败", exc_info=True)
+        return result
 
     # ── 状态报告 ──────────────────────────────────────────
 

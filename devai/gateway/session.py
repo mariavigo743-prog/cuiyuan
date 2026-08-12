@@ -204,7 +204,7 @@ class SessionManager:
                 provider, _, model = model.partition(":")
 
             agent = AIAgent(
-                model=model or "deepseek:deepseek-chat",
+                model=model or "deepseek:deepseek-v4-flash",
                 provider=provider or "deepseek",
                 platform=source.platform,
                 **kwargs,

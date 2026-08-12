@@ -129,6 +129,71 @@ def _check_keyword_web(params: dict) -> tuple[bool, str]:
         return False, f"关键词搜索失败: {e}"
 
 
+def _check_port(params: dict) -> tuple[bool, str]:
+    """指定端口不可连接则触发。"""
+    import socket
+
+    host = params.get("host", "127.0.0.1")
+    try:
+        port = int(params.get("port", 0))
+    except (TypeError, ValueError):
+        return False, f"端口号非法: {params.get('port')}"
+    if not (1 <= port <= 65535):
+        return False, f"端口号越界: {port}"
+    try:
+        with socket.create_connection((host, port), timeout=5):
+            return False, f"端口 {host}:{port} 可连接"
+    except OSError as e:
+        return True, f"端口 {host}:{port} 不可连接: {e}"
+
+
+def _check_cert_expiry(params: dict) -> tuple[bool, str]:
+    """SSL 证书在 N 天内到期则触发。"""
+    import ssl
+    from datetime import datetime, timezone
+
+    url = params.get("url", "")
+    try:
+        days = int(params.get("days_threshold", 14))
+    except (TypeError, ValueError):
+        days = 14
+    if not url:
+        return False, "缺少 URL"
+    host = url.split("//")[-1].split("/")[0].split(":")[0]
+    try:
+        import socket
+
+        ctx = ssl.create_default_context()
+        with socket.create_connection((host, 443), timeout=5) as sock:
+            with ctx.wrap_socket(sock, server_hostname=host) as ssock:
+                cert = ssock.getpeercert()
+        not_after = cert.get("notAfter", "")
+        expiry = datetime.strptime(not_after, "%b %d %H:%M:%S %Y %Z").replace(tzinfo=timezone.utc)
+        remain = (expiry - datetime.now(timezone.utc)).days
+        triggered = remain <= days
+        return triggered, f"证书 {host} {remain} 天后到期 (阈值 {days} 天)"
+    except Exception as e:
+        return False, f"证书检查失败: {e}"
+
+
+def _in_time_window(window_start: str, window_end: str) -> bool:
+    """当前时间是否在 [start, end] 窗口内（支持跨午夜 22:00-06:00）。"""
+    from datetime import datetime
+
+    try:
+        now = datetime.now()
+        sh, sm = map(int, window_start.split(":"))
+        eh, em = map(int, window_end.split(":"))
+        now_t = now.replace(second=0, microsecond=0).time()
+        start_t = now.replace(hour=sh, minute=sm, second=0).time()
+        end_t = now.replace(hour=eh, minute=em, second=0).time()
+        if start_t <= end_t:
+            return start_t <= now_t <= end_t
+        return now_t >= start_t or now_t <= end_t  # 跨午夜
+    except (ValueError, TypeError):
+        return True  # 格式非法视为不限时
+
+
 _running_loop = None
 
 
@@ -147,23 +212,96 @@ CHECKERS: dict[str, Callable[[dict], tuple[bool, str]]] = {
     "process": _check_process,
     "url_health": _check_url_health,
     "keyword_web": _check_keyword_web,
+    "port": _check_port,
+    "cert_expiry": _check_cert_expiry,
+}
+
+
+# 检查类型中文说明 + 参数说明 + 示例（供前端新手友好表单）
+CHECKER_META: dict[str, dict[str, Any]] = {
+    "disk": {
+        "description": "磁盘剩余空间低于阈值时提醒",
+        "params": [
+            {"key": "threshold_percent", "type": "number", "default": 10,
+             "label": "剩余空间阈值（%）", "example": "10",
+             "hint": "磁盘剩余空间低于这个百分比时提醒。建议 10-20。"},
+            {"key": "path", "type": "string", "default": "/",
+             "label": "磁盘路径", "example": "/ 或 C:\\",
+             "hint": "检查哪个盘。Windows 用 C:\\，Linux 用 /"},
+        ],
+    },
+    "process": {
+        "description": "指定进程不在运行时提醒",
+        "params": [
+            {"key": "name", "type": "string", "default": "",
+             "label": "进程名", "example": "nginx.exe",
+             "hint": "进程文件全名（Windows 带 .exe）。进程挂了就提醒。"},
+        ],
+    },
+    "url_health": {
+        "description": "URL 返回非 2xx 时提醒",
+        "params": [
+            {"key": "url", "type": "string", "default": "",
+             "label": "网站地址", "example": "https://example.com",
+             "hint": "网站打不开或返回错误时提醒。"},
+        ],
+    },
+    "keyword_web": {
+        "description": "网络搜索命中关键词时提醒",
+        "params": [
+            {"key": "query", "type": "string", "default": "",
+             "label": "搜索词", "example": "DeepSeek API 价格",
+             "hint": "搜索什么。如公司名、产品名。"},
+            {"key": "keyword", "type": "string", "default": "",
+             "label": "关注的关键词", "example": "涨价",
+             "hint": "搜索结果里出现这个词就提醒。"},
+        ],
+    },
+    "port": {
+        "description": "端口不可连接时提醒",
+        "params": [
+            {"key": "host", "type": "string", "default": "127.0.0.1",
+             "label": "主机", "example": "127.0.0.1",
+             "hint": "检查哪台机器。本机用 127.0.0.1。"},
+            {"key": "port", "type": "number", "default": 8000,
+             "label": "端口号", "example": "8000",
+             "hint": "服务挂掉（端口不通）时提醒。适合监控本地服务。"},
+        ],
+    },
+    "cert_expiry": {
+        "description": "SSL 证书快到期时提醒",
+        "params": [
+            {"key": "url", "type": "string", "default": "",
+             "label": "网站地址", "example": "https://example.com",
+             "hint": "检查这个网站的 HTTPS 证书。"},
+            {"key": "days_threshold", "type": "number", "default": 14,
+             "label": "剩余天数阈值", "example": "14",
+             "hint": "证书剩余天数低于这个值就提醒。建议 14-30。"},
+        ],
+    },
 }
 
 
 def list_check_types() -> list[dict[str, Any]]:
-    """返回所有支持的检查类型及说明。"""
-    return [
-        {"type": "disk", "description": "磁盘剩余空间低于阈值时提醒",
-         "params": [{"key": "threshold_percent", "type": "number", "default": 10},
-                    {"key": "path", "type": "string", "default": "/"}]},
-        {"type": "process", "description": "指定进程不在运行时提醒",
-         "params": [{"key": "name", "type": "string", "default": ""}]},
-        {"type": "url_health", "description": "URL 返回非 2xx 时提醒",
-         "params": [{"key": "url", "type": "string", "default": ""}]},
-        {"type": "keyword_web", "description": "网络搜索命中关键词时提醒",
-         "params": [{"key": "query", "type": "string", "default": ""},
-                    {"key": "keyword", "type": "string", "default": ""}]},
-    ]
+    """返回所有支持的检查类型、中文说明、参数说明与示例（供新手友好表单）。"""
+    out = []
+    for ctype, meta in CHECKER_META.items():
+        out.append({
+            "type": ctype,
+            "description": meta.get("description", ctype),
+            "params": [
+                {
+                    "key": p.get("key"),
+                    "type": p.get("type", "string"),
+                    "default": p.get("default", ""),
+                    "label": p.get("label", p.get("key")),
+                    "example": p.get("example", ""),
+                    "hint": p.get("hint", ""),
+                }
+                for p in meta.get("params", [])
+            ],
+        })
+    return out
 
 
 # ── 规则存储 ───────────────────────────────────────────────────────────────────
@@ -219,8 +357,14 @@ class GuardianEngine:
         action: str = "hook",
         cooldown_minutes: int = 30,
         tenant_id: str = "default",
+        window_start: str = "",
+        window_end: str = "",
     ) -> dict[str, Any]:
         """创建守护规则（归属指定租户）。
+
+        Args:
+            window_start/window_end: 可选检查时段（HH:MM，如 "09:00"/"18:00"）。
+                只在窗口内检查，避免骚扰告警。空 = 不限时。
 
         Raises:
             ValueError: 检查类型不支持。
@@ -239,6 +383,9 @@ class GuardianEngine:
             "cooldown_minutes": max(0, int(cooldown_minutes)),
             "created_at": _now_iso(),
         }
+        if window_start and window_end:
+            rule["window_start"] = window_start
+            rule["window_end"] = window_end
         with self._lock:
             self._rules.append(rule)
             self._save()
@@ -248,10 +395,19 @@ class GuardianEngine:
     def update_rule(
         self, rule_id: str, updates: dict[str, Any], tenant_id: str = "default"
     ) -> Optional[dict]:
+        # 合法性校验：check_type 只能改成受支持的检查类型，否则规则会静默失效
+        if "check_type" in updates and updates["check_type"] not in CHECKERS:
+            raise ValueError(
+                f"不支持的检查类型: {updates['check_type']}，支持 {list(CHECKERS)}"
+            )
+        # action 只能取 hook / log
+        if "action" in updates and updates["action"] not in ("hook", "log"):
+            raise ValueError("action 只能为 hook 或 log")
         with self._lock:
             for rule in self._rules:
                 if rule["id"] == rule_id and rule.get("tenant_id", "default") == tenant_id:
-                    for key in ("name", "check_type", "params", "enabled", "action", "cooldown_minutes"):
+                    for key in ("name", "check_type", "params", "enabled", "action", "cooldown_minutes",
+                                "window_start", "window_end"):
                         if key in updates:
                             rule[key] = updates[key]
                     self._save()
@@ -328,6 +484,17 @@ class GuardianEngine:
         if checker is None:
             return {"success": False, "error": "未知检查类型"}
 
+        # 时间窗口门禁：规则可选 window_start/window_end，只在时段内检查，
+        # 避免夜间/非工作时间骚扰告警。手动检查忽略窗口。
+        window_start = rule.get("window_start") or ""
+        window_end = rule.get("window_end") or ""
+        if window_start and window_end and not manual:
+            if not _in_time_window(window_start, window_end):
+                return {
+                    "success": True, "triggered": False, "message": "不在检查时段内，跳过",
+                    "window_skip": True,
+                }
+
         triggered, message = checker(rule.get("params") or {})
 
         # 冷却检查（手动检查忽略冷却）
@@ -375,6 +542,7 @@ class GuardianEngine:
                 rule_name=rule.get("name", ""),
                 check_type=rule.get("check_type", ""),
                 message=message,
+                tenant_id=rule.get("tenant_id", "default"),
             )
         except Exception:
             logger.debug("guardian.alert 钩子触发失败", exc_info=True)

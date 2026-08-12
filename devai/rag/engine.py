@@ -204,6 +204,17 @@ class RAGEngine:
                 content=content,
             )
 
+        # 提示词注入防线：入库前扫描，命中则拒绝（防污染知识库）
+        from devai.security.prompt_guard import scan_injection
+
+        inj_hit = scan_injection(content)
+        if inj_hit:
+            logger.warning("知识库入库被注入扫描拦截 (doc=%s, hit=%s)", doc_id, inj_hit)
+            return {
+                "success": False,
+                "error": f"内容检测到疑似提示注入模式 ({inj_hit})，已拒绝入库",
+            }
+
         # 分块
         doc.chunks = self._split_text(content)
         doc.metadata = {
@@ -270,6 +281,17 @@ class RAGEngine:
                 content=content,
             )
 
+        # 提示词注入防线：入库前扫描，命中则拒绝
+        from devai.security.prompt_guard import scan_injection
+
+        inj_hit = scan_injection(content)
+        if inj_hit:
+            logger.warning("知识库 add_text 被注入扫描拦截 (doc=%s, hit=%s)", doc_id, inj_hit)
+            return {
+                "success": False,
+                "error": f"内容检测到疑似提示注入模式 ({inj_hit})，已拒绝入库",
+            }
+
         doc.chunks = self._split_text(content)
         doc.metadata = {
             "file_size": len(content.encode("utf-8")),
@@ -309,6 +331,10 @@ class RAGEngine:
             "title": doc.title,
             "message": f"已移除文档：{doc.title}"
         }
+
+    def is_empty(self) -> bool:
+        """知识库是否为空（无任何文档）。_rag_build 用它短路，省掉空检索。"""
+        return not self._documents
 
     def list_documents(self) -> List[dict]:
         """列出所有文档。

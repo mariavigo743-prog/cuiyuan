@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 200" width="640" height="200" role="img" aria-label="Hadal">
+  <defs>
+    <!-- 淬渊 Hadal 品牌渐变：深蓝 → 浅蓝 -->
+    <linearGradient id="hadalGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#102D55"/>
+      <stop offset="55%" stop-color="#204E83"/>
+      <stop offset="100%" stop-color="#4BA5DA"/>
+    </linearGradient>
+    <linearGradient id="hadalWave" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#4BA5DA" stop-opacity="0.15"/>
+      <stop offset="50%" stop-color="#4BA5DA" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#4BA5DA" stop-opacity="0.15"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 文字 HADAL -->
+  <text x="320" y="125" text-anchor="middle"
+        font-family="'Segoe UI', 'Helvetica Neue', Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif"
+        font-size="110" font-weight="800" letter-spacing="6"
+        fill="url(#hadalGrad)">HADAL</text>
+
+  <!-- 波浪装饰：深海意象 -->
+  <path d="M 120 165
+           Q 140 155, 160 165
+           T 200 165
+           T 240 165
+           T 280 165
+           T 320 165
+           T 360 165
+           T 400 165
+           T 440 165
+           T 480 165
+           T 520 165"
+        stroke="url(#hadalWave)" stroke-width="5" fill="none" stroke-linecap="round"/>
+</svg>

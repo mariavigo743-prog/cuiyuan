@@ -177,6 +177,10 @@ class AIAgent:
         try:
             from devai.agent.litellm_engine import litellm_chat_stream
 
+            # 状态栏：TODO / 环境 / 侧信道（CLI 端以 session_id 为键）
+            from devai.agent.status_bar import status_bar
+            status_block = status_bar.build(self.session_id)
+
             text_parts: list[str] = []
             async for kind, data in litellm_chat_stream(
                 system_prompt=system_prompt,
@@ -189,6 +193,8 @@ class AIAgent:
                 max_tool_rounds=self.MAX_TOOL_ROUNDS,
                 # CLI 本地可信场景：高危工具免审批直接执行（AUTO_ACCEPT）
                 allow_high_risk=True,
+                status_key=self.session_id,
+                status_block=status_block,
             ):
                 if kind == "text":
                     content = data.get("content", "")
@@ -204,6 +210,9 @@ class AIAgent:
             full_reply = "".join(text_parts)
             if full_reply.strip():
                 self._messages.append({"role": "assistant", "content": full_reply})
+
+            # 状态栏：记录回复完成时间（侧信道：距上次回复间隔）
+            status_bar.note_reply(self.session_id)
 
             # 近似 token 统计（4 字符 ≈ 1 token）
             self._total_input_tokens += (len(system_prompt) + len(user_message)) // 4

@@ -45,3 +45,18 @@ node_modules/
 qwen_response.json
 devai_output.txt
 test_api.py
+
+# ── 临时/调试产物 ────────────────
+_*.json
+_*.jpg
+_*.py
+desktop*.png
+wechat_login.png
+find_wechat.ps1
+*.bak
+devai/tiktoken_cache/
+devai/tiktoken_cache.py
+
+# ── Electron 桌面版打包产物 ────────
+desktop/release/
+desktop/backend/*.exe

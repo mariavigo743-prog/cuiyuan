@@ -60,6 +60,7 @@ gateway = [
 desktop = [
     "pyautogui>=0.9.50",
     "pywebview>=5.0.0",
+    "cua>=0.1",  # cua-driver Computer Use（后台驱动桌面）
 ]
 all = [
     "devai-agent[dev,gateway,desktop]",

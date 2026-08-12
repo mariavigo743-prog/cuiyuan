@@ -31,19 +31,21 @@ router = APIRouter(prefix="/cron", tags=["cron"])
 class CronSchedule(BaseModel):
     """调度配置。
 
-    支持两种模式:
+    支持三种模式:
     - cron: 标准 5 字段 cron 表达式（分 时 日 月 星期）
-    - interval: 固定秒数间隔
+    - interval: 秒数 或 "30m"/"2h"/"1d"（支持每隔 N 天）
+    - oneshot: ISO 时间戳 或 相对时长 "30m"/"2h"/"1d"（一次性，跑完自动停用）
     """
 
-    type: str = Field(..., pattern="^(cron|interval)$", description="调度类型: cron 或 interval")
-    value: str = Field(..., min_length=1, description="调度值: cron 表达式或秒数")
+    type: str = Field(..., pattern="^(cron|interval|oneshot)$", description="调度类型: cron/interval/oneshot")
+    value: str = Field(..., min_length=1, description="调度值: cron 表达式、秒数/单位、或时间")
 
     class Config:
         json_schema_extra = {
             "examples": [
                 {"type": "cron", "value": "0 9 * * 1-5"},
-                {"type": "interval", "value": "3600"},
+                {"type": "interval", "value": "1d"},
+                {"type": "oneshot", "value": "30m"},
             ],
         }
 
@@ -57,6 +59,7 @@ class CronCreateRequest(BaseModel):
     schedule: CronSchedule = Field(..., description="调度配置")
     delivery: str = Field("origin", max_length=100, description="输出交付目标")
     enabled: bool = Field(True, description="是否启用")
+    repeat_times: Optional[int] = Field(None, ge=0, le=10000, description="最多执行 N 次后自动停用（0/None=无限）")
 
     class Config:
         json_schema_extra = {
@@ -196,6 +199,7 @@ async def create_job(
             schedule=schedule_dict,
             delivery=body.delivery,
             enabled=body.enabled,
+            repeat_times=body.repeat_times,
         )
     except ValueError as e:
         raise HTTPException(
@@ -307,6 +311,56 @@ async def delete_job(
 
     logger.info("用户 %s 删除了租户 %s 的定时任务 %s", user["user_id"], tenant_id, job_id)
     return {"success": True, "job_id": job_id}
+
+
+@router.post("/{job_id}/run", summary="手动立即运行定时任务")
+async def run_job_now(
+    job_id: str,
+    user: dict = Depends(get_current_user),
+):
+    """手动立即运行一个定时任务（前端"立即运行"按钮）。
+
+    复用调度器的执行管线（注入的 executor），任务在请求内同步执行。
+    """
+    tenant_id: str = user["tenant_id"]
+    store = _get_tenant_cron_store(tenant_id)
+    job = store.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="定时任务不存在")
+
+    scheduler = get_scheduler()
+    if scheduler is None:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="调度器未启动")
+
+    try:
+        result = scheduler.run_job_now(job, store=store)
+    except Exception as e:
+        logger.exception("手动运行定时任务失败 (tenant=%s, job=%s)", tenant_id, job_id)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"运行失败: {e}")
+
+    logger.info("用户 %s 手动运行定时任务 %s (success=%s)", user["user_id"], job_id, result.get("success"))
+    return {
+        "success": result.get("success", False),
+        "output": result.get("output", ""),
+        "error": result.get("error", ""),
+        "silent": result.get("silent", False),
+    }
+
+
+@router.get("/{job_id}/runs", summary="任务执行历史")
+async def list_job_runs(
+    job_id: str,
+    limit: int = Query(20, ge=1, le=50),
+    user: dict = Depends(get_current_user),
+):
+    """列出单个定时任务的执行历史（最近 N 次，时间倒序）。"""
+    tenant_id: str = user["tenant_id"]
+    store = _get_tenant_cron_store(tenant_id)
+    job = store.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="定时任务不存在")
+    runs = job.get("runs") or []
+    return {"runs": runs[:limit], "tenant_id": tenant_id}
 
 
 # ── 任务输出 ──────────────────────────────────────────────────────────────────

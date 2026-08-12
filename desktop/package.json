@@ -1,0 +1,53 @@
+{
+  "name": "cuiyuan-desktop",
+  "version": "1.0.0",
+  "description": "淬渊 Cuiyuan 桌面版 — DevAI 个人 AI 助手",
+  "main": "main.js",
+  "author": "DevAI Team",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis portable"
+  },
+  "build": {
+    "appId": "sh.devai.cuiyuan",
+    "productName": "淬渊 Cuiyuan",
+    "files": [
+      "main.js",
+      "preload.js",
+      "assets/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "backend/devai-backend.exe",
+        "to": "backend/devai-backend.exe"
+      }
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "signAndEditExecutable": false,
+      "forceCodeSigning": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "淬渊 Cuiyuan"
+    },
+    "portable": {
+      "artifactName": "Cuiyuan-Portable-${version}.exe"
+    },
+    "directories": {
+      "output": "release"
+    }
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  }
+}

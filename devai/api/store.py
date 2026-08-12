@@ -377,6 +377,42 @@ class APISessionStore:
         db.update_metadata(conversation_id, {"approval_mode": mode})
         return True
 
+    def get_conversation_workspace_dir(self, conversation: dict) -> Optional[str]:
+        """读取会话的工作目录（metadata.workspace_dir），未设置返回 None。
+
+        Claude Code 式"工作文件夹"：会话内 agent 的读写/bash 默认目录。
+        """
+        raw = conversation.get("metadata")
+        if not raw:
+            return None
+        try:
+            meta = json.loads(raw) if isinstance(raw, str) else dict(raw)
+        except (ValueError, TypeError):
+            return None
+        return meta.get("workspace_dir")
+
+    def set_conversation_workspace_dir(self, conversation_id: str, path: str) -> bool:
+        """持久化会话工作目录（写入 metadata.workspace_dir）。
+
+        Args:
+            conversation_id: 会话 ID。
+            path: 工作目录绝对路径。
+
+        Returns:
+            ``True`` 如果更新成功。
+        """
+        conv = self.get_conversation(conversation_id)
+        if conv is None:
+            return False
+
+        tenant_id = self._extract_tenant_from_conv(conv)
+        if not tenant_id:
+            return False
+
+        db = self._get_db(tenant_id)
+        db.update_metadata(conversation_id, {"workspace_dir": path})
+        return True
+
     def get_conversation_model(self, conversation: dict) -> str:
         """读取会话的模型（metadata.model，未设置返回会话自带 model 字段）。"""
         raw = conversation.get("metadata")
@@ -463,6 +499,17 @@ class APISessionStore:
         db = self._get_db(tenant_id)
         return db.get_messages(conversation_id, limit=limit, offset=offset)
 
+    def get_first_user_message(self, conversation_id: str, max_chars: int = 60) -> str:
+        """返回会话首条用户消息（用于列表预览）。无则返回空串。"""
+        messages = self.get_messages(conversation_id, limit=20)
+        for m in messages:
+            role = str(m.get("role", ""))
+            content = str(m.get("content") or "")
+            if role == "user" and content.strip():
+                text = content.strip().replace("\n", " ")
+                return text[:max_chars] + ("…" if len(text) > max_chars else "")
+        return ""
+
     # ── 搜索 ──────────────────────────────────────────────────────────────────
 
     def search_conversations(
@@ -512,13 +559,17 @@ class APISessionStore:
         conversation_id: str,
         input_tokens: int = 0,
         output_tokens: int = 0,
+        cache_read_tokens: int = 0,
+        cache_write_tokens: int = 0,
     ) -> None:
         """累加会话的 token 使用统计。
 
         Args:
             conversation_id: 会话 ID。
-            input_tokens: 新增输入 token 数。
+            input_tokens: 新增输入 token 数（DeepSeek prompt_tokens，含缓存命中部分）。
             output_tokens: 新增输出 token 数。
+            cache_read_tokens: 前缀缓存命中 token 数（DeepSeek prompt_cache_hit_tokens）。
+            cache_write_tokens: 前缀缓存未命中 token 数（DeepSeek prompt_cache_miss_tokens）。
         """
         conv = self.get_conversation(conversation_id)
         if conv is None:
@@ -526,7 +577,13 @@ class APISessionStore:
 
         tenant_id = self._extract_tenant_from_conv(conv)
         db = self._get_db(tenant_id)
-        db.update_tokens(conversation_id, input_tokens=input_tokens, output_tokens=output_tokens)
+        db.update_tokens(
+            conversation_id,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cache_read_tokens=cache_read_tokens,
+            cache_write_tokens=cache_write_tokens,
+        )
 
     # ── 统计 ──────────────────────────────────────────────────────────────────
 

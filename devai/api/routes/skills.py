@@ -16,7 +16,8 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
-from devai.api.deps import get_current_user
+from devai.api.deps import get_agent_pool, get_current_user
+from devai.skills import usage as skill_usage
 from devai.skills.index import skills_list, skill_view
 from devai.skills.manager import (
     create_skill,
@@ -31,6 +32,28 @@ from devai.utils import get_skills_dir
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/skills", tags=["skills"])
+
+
+def _invalidate_sysprompt(tenant_id: str) -> None:
+    """技能变更 → 失效该系统提示词缓存。
+
+    技能索引是系统提示词的一部分（## 已安装技能），技能增删改后
+    若缓存不失效，新技能对 agent 不可见。
+    """
+    try:
+        get_agent_pool().invalidate_sysprompt(tenant_id)
+    except Exception:
+        logger.debug("技能变更缓存失效失败 (tenant=%s)", tenant_id, exc_info=True)
+
+
+def _usage_path_for(tenant_id: str) -> Path:
+    """返回租户技能的 usage.json 路径（B2 curator 依赖 usage 数据）。
+
+    参考 Hermes tools/skill_usage.py：usage 侧车按技能根目录存放，
+    记录 view/edit/patch/delete 行为，供 curator 判断 stale。
+    """
+    skills_dir = _get_tenant_skills_dir(tenant_id)
+    return skills_dir / ".usage.json"
 
 
 # ── Pydantic 模型 ─────────────────────────────────────────────────────────────
@@ -207,6 +230,12 @@ async def view_skill(
             detail=result.get("error", "技能不存在"),
         )
 
+    # usage 追踪：查看行为（B2 curator 的 stale 判断依据）
+    try:
+        skill_usage.bump_view(name, _usage_path_for(tenant_id))
+    except Exception:
+        logger.debug("技能 view 计数失败 (tenant=%s, name=%s)", tenant_id, name, exc_info=True)
+
     return result
 
 
@@ -245,6 +274,7 @@ async def create_skill_endpoint(
         )
 
     logger.info("用户 %s 在租户 %s 创建了技能 %s", user["user_id"], tenant_id, body.name)
+    _invalidate_sysprompt(tenant_id)
     return {
         "success": True,
         "name": body.name,
@@ -281,6 +311,11 @@ async def edit_skill_endpoint(
         )
 
     logger.info("用户 %s 编辑了租户 %s 的技能 %s", user["user_id"], tenant_id, name)
+    _invalidate_sysprompt(tenant_id)
+    try:
+        skill_usage.bump_edit(name, _usage_path_for(tenant_id))
+    except Exception:
+        logger.debug("技能 edit 计数失败", exc_info=True)
     return {
         "success": True,
         "name": name,
@@ -318,6 +353,11 @@ async def patch_skill_endpoint(
         )
 
     logger.info("用户 %s 局部编辑了租户 %s 的技能 %s", user["user_id"], tenant_id, name)
+    _invalidate_sysprompt(tenant_id)
+    try:
+        skill_usage.bump_patch(name, _usage_path_for(tenant_id))
+    except Exception:
+        logger.debug("技能 patch 计数失败", exc_info=True)
     return {"success": True, "name": name}
 
 
@@ -350,6 +390,11 @@ async def delete_skill_endpoint(
         )
 
     logger.info("用户 %s 归档了租户 %s 的技能 %s", user["user_id"], tenant_id, name)
+    _invalidate_sysprompt(tenant_id)
+    try:
+        skill_usage.mark_archived(name, _usage_path_for(tenant_id))
+    except Exception:
+        logger.debug("技能 archive 计数失败", exc_info=True)
     return {
         "success": True,
         "name": name,
@@ -392,6 +437,7 @@ async def write_support_file(
             detail=result.get("error", "写入文件失败"),
         )
 
+    _invalidate_sysprompt(tenant_id)
     return {"success": True, "path": result.get("path")}
 
 
@@ -424,6 +470,7 @@ async def delete_support_file(
             detail=result.get("error", "删除文件失败"),
         )
 
+    _invalidate_sysprompt(tenant_id)
     return {"success": True, "removed_path": result.get("removed_path")}
 
 
@@ -489,4 +536,5 @@ async def install_skill(
         )
 
     logger.info("用户 %s 在租户 %s 安装了技能 %s", user["user_id"], tenant_id, name)
+    _invalidate_sysprompt(tenant_id)
     return {"success": True, "name": name, "path": result.get("path", "")}

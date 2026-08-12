@@ -67,6 +67,16 @@ def read_file(path: str, offset: int = 0, limit: Optional[int] = None) -> str:
     except Exception as exc:
         return f"Error: Failed to read file: {path} — {exc}"
 
+    # 状态栏技术 ①（时间模拟）：结果头部附文件修改时间（本地时区），
+    # agent 结合状态栏当前时间即可判断"昨天/今天的修改"。
+    try:
+        from devai.cron.tz import get_local_tz
+        from datetime import datetime as _dt
+        mtime = _dt.fromtimestamp(file_path.stat().st_mtime, tz=get_local_tz())
+        mtime_line = f"[file mtime: {mtime.strftime('%Y-%m-%d %H:%M:%S')}]\n"
+    except Exception:
+        mtime_line = ""
+
     total_lines = len(lines)
 
     # 处理 offset
@@ -92,7 +102,7 @@ def read_file(path: str, offset: int = 0, limit: Optional[int] = None) -> str:
     if offset + len(selected) < total_lines:
         result += f"\n\n... (truncated at {offset + len(selected)} of {total_lines} lines)"
 
-    return result
+    return mtime_line + result
 
 
 def write_file(path: str, content: str) -> dict:
@@ -117,6 +127,18 @@ def write_file(path: str, content: str) -> dict:
         return tool_error(
             f"Content too large: {len(content_bytes)} bytes (max {MAX_WRITE_SIZE})"
         )
+
+    # 写后 lint：.py 文件语法错误阻止写入（坏文件比不写好，Hermes LSP 借鉴）
+    try:
+        from devai.tools.lint import check_python_source
+
+        lint_errors = check_python_source(path, content)
+        if lint_errors:
+            return tool_error(
+                "写入被语法检查拦截:\n" + "\n".join(lint_errors) + "\n请修正后重试"
+            )
+    except Exception:
+        logger.debug("写前 lint 失败（不阻塞写入）", exc_info=True)
 
     try:
         # 确保父目录存在
@@ -180,6 +202,18 @@ def edit_file(path: str, old_string: str, new_string: str) -> dict:
         )
 
     modified = original.replace(old_string, new_string, 1)
+
+    # 写后 lint：编辑后 .py 若语法错误则阻止落盘（Hermes LSP 借鉴）
+    try:
+        from devai.tools.lint import check_python_source
+
+        lint_errors = check_python_source(path, modified)
+        if lint_errors:
+            return tool_error(
+                "编辑被语法检查拦截:\n" + "\n".join(lint_errors) + "\n请修正后重试"
+            )
+    except Exception:
+        logger.debug("编辑前 lint 失败（不阻塞写入）", exc_info=True)
 
     try:
         file_path.write_text(modified, encoding="utf-8")
@@ -368,23 +402,31 @@ registry.register(
         "name": "read_file",
         "description": (
             "读取文件内容并返回带行号的文本。支持偏移和限制行数。"
-            "类似于 cat -n 的输出格式。"
+            "类似于 cat -n 的输出格式。\n"
+            "边界：只读取文本文件；二进制/图片/超大文件会失败或截断。"
+            "每次最多读 2000 行——超大文件请用 offset 分段读，"
+            "不要指望一次读完。返回带行号，后续 edit_file 可用行号定位。\n"
+            "示例：path='src/main.py'（相对当前工作目录）返回 1-2000 行；"
+            "path='C:/proj/x.txt', offset=50, limit=100 读第 51-150 行。"
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "path": {
                     "type": "string",
-                    "description": "文件路径 (绝对路径或相对路径)",
+                    "description": "文件路径（绝对路径或相对当前工作目录的路径）",
+                    "examples": ["src/main.py", "C:/Users/me/proj/config.yaml", "./tests/test_a.py"],
                 },
                 "offset": {
                     "type": "integer",
                     "description": "起始行号 (0-indexed), 默认 0",
                     "default": 0,
+                    "examples": [0, 50],
                 },
                 "limit": {
                     "type": "integer",
                     "description": "最大读取行数, 默认 2000",
+                    "examples": [100, 2000],
                 },
             },
             "required": ["path"],
@@ -401,7 +443,13 @@ registry.register(
         "name": "write_file",
         "description": (
             "创建新文件或覆盖已有文件。自动创建父目录。"
-            f"最大写入大小: {MAX_WRITE_SIZE:,} 字节。"
+            f"最大写入大小: {MAX_WRITE_SIZE:,} 字节。\n"
+            "边界：会完整覆盖已有文件（不追加、不合并）——"
+            "若要小改请用 edit_file，不要重写整个文件。"
+            "相对路径基于当前工作目录。写 .py 文件会做语法检查，"
+            "有语法错误会被拒绝（返回错误信息）。\n"
+            "示例：path='scripts/gen.py', content='print(1)' 新建文件；"
+            "path='README.md', content='# 标题' 覆盖已有。"
         ),
         "parameters": {
             "type": "object",
@@ -409,10 +457,12 @@ registry.register(
                 "path": {
                     "type": "string",
                     "description": "目标文件路径",
+                    "examples": ["scripts/gen.py", "README.md", "src/utils/helper.py"],
                 },
                 "content": {
                     "type": "string",
-                    "description": "要写入的内容",
+                    "description": "要写入的内容（完整文件内容，会覆盖）",
+                    "examples": ["print('hello')", "# 标题\\n正文内容"],
                 },
             },
             "required": ["path", "content"],
@@ -430,7 +480,15 @@ registry.register(
         "description": (
             "在文件中执行精确字符串替换。"
             "old_string 必须在文件中恰好出现一次，否则操作被拒绝。"
-            "需要提供足够多的前后文以确保唯一匹配。"
+            "需要提供足够多的前后文以确保唯一匹配。\n"
+            "边界：old_string 必须与文件内容**逐字符精确匹配**"
+            "（含空格/引号/大小写）——若文件里有中文弯引号等，"
+            "必须原样复制，不要臆造。匹配不到或不唯一会返回错误，"
+            "此时应先用 read_file 读实际内容再改。只改一处，"
+            "多处修改请多次调用。\n"
+            "示例：old_string='def foo():' new_string='def bar():'；"
+            "或带上下文 old_string='\\n    # 旧逻辑\\n    do_x()' "
+            "new_string='\\n    # 新逻辑\\n    do_y()'。"
         ),
         "parameters": {
             "type": "object",
@@ -438,14 +496,17 @@ registry.register(
                 "path": {
                     "type": "string",
                     "description": "要编辑的文件路径",
+                    "examples": ["src/main.py", "README.md"],
                 },
                 "old_string": {
                     "type": "string",
-                    "description": "要被替换的精确字符串 (必须在文件中唯一)",
+                    "description": "要被替换的精确字符串 (必须在文件中唯一，逐字符匹配含空格引号)",
+                    "examples": ["def foo():", "print('old')"],
                 },
                 "new_string": {
                     "type": "string",
                     "description": "替换后的新字符串",
+                    "examples": ["def bar():", "print('new')"],
                 },
             },
             "required": ["path", "old_string", "new_string"],

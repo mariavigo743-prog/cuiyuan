@@ -79,6 +79,49 @@ CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE ON messages BEGIN
 END;
 """
 
+# 可观测性追踪：一次任务执行 = 一条 trace（LLM/工具/RAG 调用 = span 树）
+# 单独字符串，供存量 DB 幂等迁移（_SCHEMA_SQL 只对新 DB 生效）。
+_TRACE_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS traces (
+    trace_id TEXT PRIMARY KEY,
+    tenant_id TEXT,
+    conversation_id TEXT,
+    user_message TEXT,
+    platform TEXT,
+    model TEXT,
+    started_at TEXT,
+    ended_at TEXT,
+    duration_ms INTEGER,
+    status TEXT,
+    error TEXT,
+    total_input INTEGER DEFAULT 0,
+    total_output INTEGER DEFAULT 0,
+    cache_read INTEGER DEFAULT 0,
+    est_cost REAL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS trace_spans (
+    span_id TEXT PRIMARY KEY,
+    trace_id TEXT NOT NULL,
+    parent_span_id TEXT,
+    kind TEXT,
+    name TEXT,
+    input TEXT,
+    output TEXT,
+    started_at TEXT,
+    ended_at TEXT,
+    duration_ms INTEGER,
+    status TEXT,
+    error TEXT,
+    tokens_in INTEGER DEFAULT 0,
+    tokens_out INTEGER DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_traces_started_at ON traces(started_at);
+CREATE INDEX IF NOT EXISTS idx_traces_conversation ON traces(conversation_id);
+CREATE INDEX IF NOT EXISTS idx_spans_trace ON trace_spans(trace_id);
+"""
+
 # 索引
 _INDEXES_SQL = [
     "CREATE INDEX IF NOT EXISTS idx_messages_session_id ON messages(session_id);",
@@ -201,6 +244,8 @@ class SessionDB:
         """初始化数据库表结构、索引和触发器。"""
         with self._lock:
             self._conn.executescript(_SCHEMA_SQL)
+            # 可观测性追踪表（幂等：存量 DB 也补建）
+            self._conn.executescript(_TRACE_SCHEMA_SQL)
             for idx_sql in _INDEXES_SQL:
                 self._conn.execute(idx_sql)
             # 填充已有的消息到 FTS 索引（若表已存在且有数据，确保首次建立索引）
@@ -858,6 +903,192 @@ class SessionDB:
             self._conn.commit()
 
     # ── 维护 ──
+
+    # ── 可观测性追踪（trace/span） ──
+
+    def create_trace(
+        self,
+        trace_id: str,
+        *,
+        tenant_id: str = "",
+        conversation_id: str = "",
+        user_message: str = "",
+        platform: str = "",
+        model: str = "",
+        started_at: str = "",
+    ) -> None:
+        """创建一条 trace（一次 Agent 任务执行根）。"""
+        with self._lock:
+            self._conn.execute(
+                "INSERT OR IGNORE INTO traces (trace_id, tenant_id, conversation_id, "
+                "user_message, platform, model, started_at, status) "
+                "VALUES (?,?,?,?,?,?,?, 'running')",
+                (trace_id, tenant_id, conversation_id, user_message[:500],
+                 platform, model, started_at),
+            )
+            self._conn.commit()
+
+    def finish_trace(
+        self,
+        trace_id: str,
+        *,
+        status: str,
+        error: str = "",
+        ended_at: str = "",
+        duration_ms: int = 0,
+        total_input: int = 0,
+        total_output: int = 0,
+        cache_read: int = 0,
+        est_cost: float = 0.0,
+    ) -> None:
+        """结束 trace（写最终状态、耗时、token、成本）。"""
+        with self._lock:
+            self._conn.execute(
+                "UPDATE traces SET status=?, error=?, ended_at=?, duration_ms=?, "
+                "total_input=?, total_output=?, cache_read=?, est_cost=? WHERE trace_id=?",
+                (status, error[:2000], ended_at, duration_ms, total_input,
+                 total_output, cache_read, est_cost, trace_id),
+            )
+            self._conn.commit()
+
+    def add_span(
+        self,
+        span_id: str,
+        *,
+        trace_id: str,
+        parent_span_id: str = "",
+        kind: str = "",
+        name: str = "",
+        input_: str = "",
+        output: str = "",
+        started_at: str = "",
+        ended_at: str = "",
+        duration_ms: int = 0,
+        status: str = "success",
+        error: str = "",
+        tokens_in: int = 0,
+        tokens_out: int = 0,
+    ) -> None:
+        """记录一个 span（LLM/工具/RAG 调用执行单元）。"""
+        with self._lock:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO trace_spans (span_id, trace_id, parent_span_id, "
+                "kind, name, input, output, started_at, ended_at, duration_ms, "
+                "status, error, tokens_in, tokens_out) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (span_id, trace_id, parent_span_id or None, kind, name,
+                 input_[:2000], output[:2000], started_at, ended_at, duration_ms,
+                 status, error[:2000], tokens_in, tokens_out),
+            )
+            self._conn.commit()
+
+    def get_trace(self, trace_id: str) -> Optional[dict]:
+        """读取单条 trace。"""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM traces WHERE trace_id=?", (trace_id,)
+            ).fetchone()
+            return dict(row) if row else None
+
+    def get_spans(self, trace_id: str) -> list[dict]:
+        """读取某 trace 的所有 spans（按开始时间序）。"""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM trace_spans WHERE trace_id=? ORDER BY started_at",
+                (trace_id,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def list_traces(
+        self,
+        *,
+        tenant_id: str = "",
+        limit: int = 50,
+        offset: int = 0,
+        status: str = "",
+        conversation_id: str = "",
+    ) -> list[dict]:
+        """列出 trace（倒序）。"""
+        clauses, params = ["1=1"], []
+        if tenant_id:
+            clauses.append("tenant_id=?")
+            params.append(tenant_id)
+        if status:
+            clauses.append("status=?")
+            params.append(status)
+        if conversation_id:
+            clauses.append("conversation_id=?")
+            params.append(conversation_id)
+        params.extend([limit, offset])
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT * FROM traces WHERE {' AND '.join(clauses)} "
+                "ORDER BY started_at DESC LIMIT ? OFFSET ?",
+                params,
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def trace_stats(self, *, tenant_id: str = "") -> dict:
+        """trace 聚合统计：成功率/总耗时/总成本/高成本 top/工具成功率。"""
+        clauses = "WHERE 1=1" + (" AND tenant_id=?" if tenant_id else "")
+        params = [tenant_id] if tenant_id else []
+        with self._lock:
+            # 总数 + 成功率 + 总 token/成本
+            agg = self._conn.execute(
+                f"SELECT COUNT(*) c, "
+                "SUM(CASE WHEN status='success' THEN 1 ELSE 0 END) ok, "
+                "SUM(CASE WHEN status='error' THEN 1 ELSE 0 END) err, "
+                "SUM(duration_ms) dur, SUM(total_input) tin, SUM(total_output) tout, "
+                "SUM(cache_read) cr, SUM(est_cost) cost "
+                f"FROM traces {clauses}",
+                params,
+            ).fetchone()
+            # 高成本 top5
+            top_cost = self._conn.execute(
+                f"SELECT trace_id, user_message, est_cost, duration_ms, status "
+                f"FROM traces {clauses} ORDER BY est_cost DESC LIMIT 5",
+                params,
+            ).fetchall()
+            # 工具成功率：按工具名聚合
+            tool_rows = self._conn.execute(
+                """SELECT name, COUNT(*) total,
+                          SUM(CASE WHEN status='success' THEN 1 ELSE 0 END) ok
+                   FROM trace_spans WHERE kind='tool'
+                   GROUP BY name ORDER BY total DESC LIMIT 10""",
+            ).fetchall()
+            # 按 kind 平均耗时
+            kind_rows = self._conn.execute(
+                """SELECT kind, COUNT(*) c, AVG(duration_ms) avg_ms
+                   FROM trace_spans GROUP BY kind"""
+            ).fetchall()
+
+        c = int(agg["c"] or 0)
+        ok = int(agg["ok"] or 0)
+        return {
+            "total_traces": c,
+            "success_rate": round(ok / c * 100, 1) if c else 0,
+            "error_count": int(agg["err"] or 0),
+            "total_duration_ms": int(agg["dur"] or 0),
+            "total_input": int(agg["tin"] or 0),
+            "total_output": int(agg["tout"] or 0),
+            "total_cache_read": int(agg["cr"] or 0),
+            "total_cost": round(float(agg["cost"] or 0), 4),
+            "top_cost": [dict(r) for r in top_cost],
+            "tool_breakdown": [
+                {
+                    "name": r["name"],
+                    "total": int(r["total"]),
+                    "success": int(r["ok"]),
+                    "success_rate": round(int(r["ok"]) / int(r["total"]) * 100, 1)
+                    if int(r["total"]) else 0,
+                }
+                for r in tool_rows
+            ],
+            "kind_breakdown": [
+                {"kind": r["kind"], "count": int(r["c"]), "avg_duration_ms": int(r["avg_ms"] or 0)}
+                for r in kind_rows
+            ],
+        }
 
     def vacuum(self) -> None:
         """回收数据库空间，重建索引。"""

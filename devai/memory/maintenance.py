@@ -150,14 +150,26 @@ CONSOLIDATION_PROMPT = """\
    - 重复 → 不记录
    - 有新信息 → 记录
    - **矛盾**（新事实与已有记忆冲突）→ 不要覆盖，放进 conflicts
-3. 只输出 JSON，不要其他文字：
+3. **聚类合并**（相似记忆）：多条高度重复/相似的内容 → 生成一条代表性摘要。
+   在 summaries 里给出合并后的 summary，以及要合并的原文列表 merged
+   （merged 必须**逐字匹配**上面"当前已记忆的内容"中的原文，否则无法归档）。
+   例如多次天气对话 → "用户经常询问天气，特别关心降雨"。
+4. **抽象泛化**（一般规律）：从多次具体事件/对话中提取可复用的规律或偏好，
+   例如多次购物对话 → "用户偏好性价比高的产品，重视用户评价"。
+   没有足够重复事件支撑就不要编造。
+
+只输出 JSON，不要其他文字：
 
 ```json
 {{
   "new_facts": ["事实1", "事实2"],
   "conflicts": [
     {{"new_fact": "新的说法", "existing_memory": "已有的说法", "reasoning": "为什么冲突"}}
-  ]
+  ],
+  "summaries": [
+    {{"summary": "合并后的代表性摘要", "merged": ["原文1", "原文2"]}}
+  ],
+  "generalizations": ["规律1", "规律2"]
 }}
 ```
 
@@ -166,9 +178,9 @@ CONSOLIDATION_PROMPT = """\
 
 
 def _parse_consolidation(response: str) -> dict[str, Any]:
-    """解析整理 LLM 的 JSON 输出。"""
+    """解析整理 LLM 的 JSON 输出（四字段：新事实/冲突/聚类摘要/泛化规律）。"""
     if not response:
-        return {"new_facts": [], "conflicts": []}
+        return {"new_facts": [], "conflicts": [], "summaries": [], "generalizations": []}
     text = response.strip()
     if "```json" in text:
         start = text.index("```json") + 7
@@ -183,10 +195,12 @@ def _parse_consolidation(response: str) -> dict[str, Any]:
         return {
             "new_facts": data.get("new_facts") or [],
             "conflicts": data.get("conflicts") or [],
+            "summaries": data.get("summaries") or [],
+            "generalizations": data.get("generalizations") or [],
         }
     except json.JSONDecodeError:
         logger.warning("整理输出解析失败: %s", response[:200])
-        return {"new_facts": [], "conflicts": []}
+        return {"new_facts": [], "conflicts": [], "summaries": [], "generalizations": []}
 
 
 def _call_llm(prompt: str) -> Optional[str]:
@@ -253,14 +267,42 @@ def consolidate_tenant(tenant_id: str) -> dict[str, Any]:
 
     # 写新增记忆（source=consolidation）
     added = 0
-    for fact in new_facts:
+
+    def _add_memory(content: str) -> None:
+        nonlocal added
         try:
-            r = store.add("memory", fact)
+            r = store.add("memory", content)
             if not r.startswith("Error:"):
-                meta_store.ensure("memory", fact, source="consolidation")
+                meta_store.ensure("memory", content, source="consolidation")
                 added += 1
         except Exception:
-            logger.debug("整理写入记忆失败: %s", fact, exc_info=True)
+            logger.debug("整理写入记忆失败: %s", content, exc_info=True)
+
+    for fact in new_facts:
+        _add_memory(fact)
+
+    # P1 聚类摘要：写入代表性摘要 + 把被合并的原文归档到 archive.md（二级存储）
+    for s in result.get("summaries", []):
+        summary = str(s.get("summary", "")).strip()
+        if not summary:
+            continue
+        _add_memory(summary)
+        for orig in s.get("merged", []):
+            orig = str(orig).strip()
+            if not orig or orig == summary:
+                continue
+            try:
+                if store.archive_exact("memory", orig):
+                    logger.info("聚类合并：原文已归档 -> %s", orig[:40])
+            except Exception:
+                logger.debug("归档被合并记忆失败: %s", orig, exc_info=True)
+
+    # P1 抽象泛化：从多次事件提炼的一般规律（语义记忆）
+    for g in result.get("generalizations", []):
+        g = str(g).strip()
+        if g:
+            _add_memory(g)
+
     if added:
         store.save_to_disk()
 
@@ -281,7 +323,19 @@ def consolidate_tenant(tenant_id: str) -> dict[str, Any]:
             })
         save_conflicts(tenant_id, existing)
 
-    return {"new_facts_added": added, "conflicts_found": len(conflicts), "skipped": None}
+    # P0 低重要性 + 超龄记忆压缩到 archive（软性整理，无需 LLM）
+    archived = 0
+    try:
+        archived = len(store.archive_low_importance())
+    except Exception:
+        logger.exception("低重要性记忆压缩失败")
+
+    return {
+        "new_facts_added": added,
+        "conflicts_found": len(conflicts),
+        "archived": archived,
+        "skipped": None,
+    }
 
 
 # ── 维护线程 ──────────────────────────────────────────────────────────────
@@ -348,20 +402,23 @@ class MemoryMaintenance:
 
         logger.info("触发每日记忆整理 (%s)", today)
         tenants = _list_tenants()
-        total_added, total_conflicts = 0, 0
+        total_added, total_conflicts, total_archived = 0, 0, 0
         for tid in tenants:
             try:
                 r = consolidate_tenant(tid)
                 total_added += r.get("new_facts_added", 0)
                 total_conflicts += r.get("conflicts_found", 0)
+                total_archived += r.get("archived", 0)
             except Exception:
                 logger.exception("租户 %s 整理失败", tid)
 
         with self._lock:
             self._last_status = {
                 "date": today,
-                "summary": f"整理 %d 个租户，新增 %d 条记忆，发现 %d 个冲突"
-                           % (len(tenants), total_added, total_conflicts),
+                "summary": (
+                    "整理 %d 个租户，新增 %d 条记忆，发现 %d 个冲突，压缩 %d 条"
+                    % (len(tenants), total_added, total_conflicts, total_archived)
+                ),
             }
         logger.info("每日整理完成: %s", self._last_status["summary"])
 

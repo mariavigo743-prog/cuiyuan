@@ -57,6 +57,11 @@ def get_cron_dir(home: Optional[Path] = None) -> Path:
     return (home or get_devai_home()) / "cron"
 
 
+def get_diary_dir(home: Optional[Path] = None) -> Path:
+    """获取每日日记目录: ``<devai_home>/diary``。"""
+    return (home or get_devai_home()) / "diary"
+
+
 def get_auth_dir(home: Optional[Path] = None) -> Path:
     """获取认证数据目录: ``<devai_home>/auth``。"""
     return (home or get_devai_home()) / "auth"
@@ -83,6 +88,7 @@ def ensure_dirs(home: Optional[Path] = None) -> None:
         get_logs_dir(base),
         get_data_dir(base),
         get_cron_dir(base),
+        get_diary_dir(base),
         get_auth_dir(base),
         get_cache_dir(base),
         get_plugins_dir(base),
@@ -394,6 +400,24 @@ def load_config(path: Optional[Path] = None) -> dict:
         return {}
 
     return _expand_env_in_obj(raw)
+
+
+def save_config(config: dict, path: Optional[Path] = None) -> None:
+    """原子写入 ``config.yaml``。
+
+    Args:
+        config: 配置字典。
+        path: 目标路径。若为 None，写 ``<devai_home>/config.yaml``。
+    """
+    try:
+        import yaml
+    except ImportError:
+        raise RuntimeError("yaml 库未安装，无法写入 config.yaml") from None
+
+    if path is None:
+        path = get_devai_home() / "config.yaml"
+    content = yaml.safe_dump(config, allow_unicode=True, sort_keys=False, default_flow_style=False)
+    atomic_replace(path, content)
 
 
 def cfg_get(config: dict, dotted_key: str, default: Any = None) -> Any:

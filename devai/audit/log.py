@@ -19,6 +19,21 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+
+def _redact_dict(d: Any) -> Any:
+    """递归脱敏 dict/list 中的 str 值（保持结构，仅脱敏内容）。"""
+    try:
+        from devai.privacy import redact_content
+    except Exception:
+        return d
+    if isinstance(d, dict):
+        return {k: _redact_dict(v) for k, v in d.items()}
+    if isinstance(d, list):
+        return [_redact_dict(v) for v in d]
+    if isinstance(d, str):
+        return redact_content(d)
+    return d
+
 from devai.utils import get_data_dir
 
 logger = logging.getLogger(__name__)
@@ -62,18 +77,31 @@ def record_action(
     Returns:
         写入的审计记录字典。
     """
+    # 隐私：审计是分析管道，args/result/reasoning 统一脱敏（手机号/密钥等）
+    # args 保持对象结构，仅对每个 str 值脱敏 → 前端 JSON.stringify 仍正常。
+    try:
+        from devai.privacy import redact_content
+
+        _args_redacted = _redact_dict(args)
+        _result_redacted = redact_content(result or "")
+        _reasoning_redacted = redact_content(reasoning or "")
+    except Exception:
+        _args_redacted = dict(args)
+        _result_redacted = result or ""
+        _reasoning_redacted = reasoning or ""
+
     entry: dict[str, Any] = {
         "id": "a-" + uuid.uuid4().hex[:12],
         "ts": _now_iso(),
         "tool": tool,
-        "args": args,
-        "result": (result or "")[:2000],
+        "args": _args_redacted,
+        "result": _result_redacted[:2000],
         "outcome": outcome,
         "tenant_id": tenant_id,
         "user_id": user_id,
         "conversation_id": conversation_id,
         "duration_ms": duration_ms,
-        "reasoning": (reasoning or "")[:500],
+        "reasoning": _reasoning_redacted[:500],
     }
 
     try:

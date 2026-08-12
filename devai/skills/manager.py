@@ -162,6 +162,13 @@ def create_skill(
             raw = _inject_fm_key(raw, "agent_created", "true")
         full_content = raw.rstrip() + "\n"
 
+    # ── 验证门槛（书 8.3 候选→验证→发布）──
+    # 新技能作为"候选"先过质量验证：frontmatter 完整、description 非空、
+    # 有可执行的 Instructions。不合格拒绝写入（防止垃圾技能进能力库）。
+    verify_err = _validate_skill_content(full_content)
+    if verify_err:
+        return {"success": False, "path": None, "error": f"技能验证未通过: {verify_err}"}
+
     # Create directory and write the file
     try:
         skill_dir.mkdir(parents=True, exist_ok=False)
@@ -687,6 +694,34 @@ def _cleanup_empty_dirs(start: Path, stop_at: Path) -> None:
 
 
 # ── Utility helpers ───────────────────────────────────────────────────────────
+
+
+def _validate_skill_content(content: str) -> Optional[str]:
+    """技能验证门槛（书 8.3 候选验证）：frontmatter 完整 + description 非空 + 有 Instructions。
+
+    Returns:
+        None 表示通过；否则返回错误原因。
+    """
+    if not content or not content.strip():
+        return "内容为空"
+    if not content.lstrip().startswith("---"):
+        return "缺少 YAML frontmatter（--- 开头）"
+    try:
+        meta, body = _pf_with_body(content)
+    except Exception as exc:
+        return f"frontmatter 解析失败: {exc}"
+    if not isinstance(meta, dict):
+        return "frontmatter 不是有效 YAML 对象"
+    if not str(meta.get("name") or "").strip():
+        return "缺少 name（技能名）"
+    if not str(meta.get("description") or "").strip():
+        return "缺少 description（否则模型不知道何时用）"
+    # 正文需有至少一条非空内容行（中文短句也有效，按行数而非字符数）。
+    # 不强制 Instructions 段（合法技能可能用其他格式）——门槛只拦明显垃圾。
+    content_lines = [ln for ln in (body or "").splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    if not content_lines:
+        return "正文无可执行内容（只有标题）"
+    return None
 
 
 def _extract_description(content: str, max_len: int = 200) -> str:

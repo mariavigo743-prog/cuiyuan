@@ -185,3 +185,61 @@ def test_approval_mode_api_endpoint(client, auth_headers):
     r = client.patch(f"/api/v1/conversations/nonexistent-{uuid.uuid4().hex[:8]}/approval-mode",
                      json={"mode": "strict"}, headers=auth_headers)
     assert r.status_code == 404
+
+
+def test_chat_new_conversation_applies_approval_mode(client, auth_headers, monkeypatch):
+    """修复"点了全自动还要审批"：新会话创建时应用前端传的审批模式。
+
+    前端在无会话（conversation_id 空）时选模式，美化 dropdown 不 PATCH，
+    发消息时把 select 当前值带给后端，后端创建新会话立即应用——
+    否则新会话默认 standard，高险工具仍弹审批。
+    """
+    # mock RAG + stream_chat，避免真实 LLM 调用
+    async def fake_rag(*a, **k):
+        return "", []
+
+    monkeypatch.setattr("devai.api.routes.chat._rag_build", fake_rag)
+
+    async def fake_stream_chat(self, **kwargs):
+        # 假流式：直接 yield done 事件（真实 _event_stream 会转成 SSE）
+        yield {"type": "done", "conversation_id": kwargs.get("conversation_id", "")}
+
+    from devai.api.pool import AgentPool
+
+    monkeypatch.setattr(AgentPool, "stream_chat", fake_stream_chat)
+
+    from devai.api.auth import verify_token
+    from devai.api.deps import get_session_store
+
+    token = auth_headers["Authorization"].split(" ")[1]
+    tenant_id = verify_token(token).get("tenant_id", "default")
+
+    r = client.post("/api/v1/chat/", headers=auth_headers, json={
+        "message": "帮我列目录",
+        "conversation_id": None,
+        "model": "deepseek-chat",
+        "stream": True,
+        "approval_mode": "auto",
+    })
+    assert r.status_code == 200, r.text
+    conv_id = r.headers.get("X-Conversation-Id")
+    assert conv_id, "应有新会话 ID"
+
+    # 新会话应应用了 auto（而不是默认 standard）
+    store = get_session_store()
+    conv = store.get_conversation(conv_id)
+    assert conv, "会话应存在"
+    assert store.get_approval_mode(conv) == "auto"
+
+    # 非法模式应被忽略（新会话保持默认）
+    r2 = client.post("/api/v1/chat/", headers=auth_headers, json={
+        "message": "再来一条",
+        "conversation_id": None,
+        "model": "deepseek-chat",
+        "stream": True,
+        "approval_mode": "hacker",
+    })
+    assert r2.status_code == 200
+    conv2_id = r2.headers.get("X-Conversation-Id")
+    conv2 = store.get_conversation(conv2_id)
+    assert store.get_approval_mode(conv2) in (None, "standard")

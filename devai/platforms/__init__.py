@@ -48,6 +48,14 @@ def _register_builtins() -> int:
     except ImportError:
         pass
 
+    try:
+        from devai.platforms.weixin_ilink import WeixinILinkAdapter as _WXIL
+
+        platform_registry.register("weixin", _WXIL)
+        platform_registry.register("weixin_ilink", _WXIL)
+    except ImportError:
+        pass
+
     return len(platform_registry)
 
 

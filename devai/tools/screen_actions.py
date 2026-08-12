@@ -8,6 +8,8 @@
 坐标来源：
 - see_screen 返回的视觉描述里的元素位置（大致坐标）
 - 用户直接给的坐标
+- 归一化坐标（0-1，书 9.8）：视觉模型若基于缩放图推理，输出归一化坐标
+  由本模块换算为真实像素——避免分辨率不匹配导致系统性偏移。
 """
 
 from __future__ import annotations
@@ -31,12 +33,31 @@ def _require_pyautogui():
         return None
 
 
+def _scale_coordinates(x, y, *, normalized: bool = False) -> tuple[int, int]:
+    """坐标换算（书 9.8 双向缩放）。
+
+    视觉模型若基于缩放图推理，可输出归一化坐标（0-1），
+    这里按真实屏幕分辨率换算回像素——防分辨率不匹配导致坐标偏移。
+    """
+    try:
+        import pyautogui
+
+        w, h = pyautogui.size()
+    except Exception:
+        return int(x), int(y)
+    if normalized:
+        # 归一化坐标 (0-1) → 真实像素
+        return int(float(x) * w), int(float(y) * h)
+    return int(x), int(y)
+
+
 def handle_screen_click(args: dict, agent: Any = None) -> str:
     """点击屏幕指定坐标。
 
     Args:
-        x: 屏幕 x 坐标（像素）。
-        y: 屏幕 y 坐标（像素）。
+        x: 屏幕 x 坐标（像素，或 normalized=true 时 0-1 归一化）。
+        y: 屏幕 y 坐标（像素，或 normalized=true 时 0-1 归一化）。
+        normalized: 坐标是否为 0-1 归一化（书 9.8，基于缩放图推理时用）。
         double: 是否双击，默认 false。
     """
     pyautogui = _require_pyautogui()
@@ -44,10 +65,12 @@ def handle_screen_click(args: dict, agent: Any = None) -> str:
         return tool_error("pyautogui 未安装。请运行：pip install pyautogui")
 
     try:
-        x = int(args.get("x"))
-        y = int(args.get("y"))
+        x, y = _scale_coordinates(
+            args.get("x"), args.get("y"),
+            normalized=bool(args.get("normalized", False)),
+        )
     except (TypeError, ValueError):
-        return tool_error("x 和 y 必须是整数坐标（像素）")
+        return tool_error("x 和 y 必须是坐标（像素或 normalized 时 0-1）")
 
     double = bool(args.get("double", False))
     try:

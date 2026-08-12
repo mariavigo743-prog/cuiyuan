@@ -123,6 +123,16 @@ def describe_image(path: Path, prompt: Optional[str] = None) -> Optional[str]:
     if not model or not api_key:
         return None
 
+    # ── 熔断保护：视觉模型连续失败时快速跳过（优雅降级为 None）──
+    from devai.agent.circuit_breaker import CircuitOpenError, get_breaker
+
+    _vision_breaker = get_breaker("vision")
+    try:
+        _vision_breaker.before_call()
+    except CircuitOpenError:
+        logger.warning("视觉模型熔断保护中，跳过图片理解")
+        return None
+
     try:
         if path.stat().st_size > MAX_VISION_IMAGE_BYTES:
             logger.debug("图片 %s 超过 %d 字节，跳过视觉模型", path, MAX_VISION_IMAGE_BYTES)
@@ -154,9 +164,11 @@ def describe_image(path: Path, prompt: Optional[str] = None) -> Optional[str]:
             stream=False,
             timeout=VISION_TIMEOUT,
         )
+        _vision_breaker.record_success()
         if resp and resp.choices:
             return resp.choices[0].message.content
         return None
     except Exception as exc:
+        _vision_breaker.record_failure(exc)
         logger.warning("视觉模型调用失败: %s", exc)
         return None

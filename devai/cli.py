@@ -476,6 +476,21 @@ async def _chat_interactive(
                         agent.model = new_model
                     console.print(f"[green]模型已切换至: {agent.provider}:{agent.model}[/green]")
                 continue
+            elif user_input.startswith(":goal "):
+                # Goal 判官模式（参考 Hermes goals.py）：设定持久会话目标，
+                # 后续每轮由 judge 判定是否自动续跑（web/API 会话生效）。
+                goal_text = user_input[6:].strip()
+                try:
+                    from devai.goals.manager import clear_goal, set_goal
+                    if goal_text:
+                        set_goal(agent.session_id, goal_text)
+                        console.print(f"[green]目标已设定: {goal_text[:60]}[/green]")
+                    else:
+                        clear_goal(agent.session_id)
+                        console.print("[green]目标已清除[/green]")
+                except Exception as exc:
+                    console.print(f"[yellow]goal 设置失败: {exc}[/yellow]")
+                continue
             elif user_input.startswith(":"):
                 console.print(f"[yellow]未知命令: {user_input}[/yellow]")
                 continue
@@ -1004,9 +1019,70 @@ def gateway() -> None:
 
     启动、停止、管理多平台消息网关。
 
-    支持的平台: CLI, 企业微信, 飞书
+    支持的平台: CLI, 企业微信, 飞书, 微信(iLink)
     """
     pass
+
+
+@gateway.command("wechat-login")
+@click.option("--home", "-H", help="DevAI 主目录", default=None)
+def gateway_wechat_login(home: Optional[str]) -> None:
+    """微信(iLink)扫码登录：绑定个人微信机器人，获取连接凭据。
+
+    终端会打印二维码（或 liteapp 链接），用手机微信「扫一扫」扫码，
+    在手机微信里确认后完成绑定。凭据保存到 ~/.devai/weixin/ 并写入
+    config.yaml 的 platforms.weixin 段，之后 `devai gateway start -p weixin`
+    或随 web 服务启动即可连接。
+
+    示例:
+        devai gateway wechat-login
+    """
+    import asyncio
+
+    from devai.platforms.weixin_ilink import qr_login
+
+    try:
+        creds = asyncio.run(qr_login())
+    except KeyboardInterrupt:
+        err_console.print("\n[yellow]已取消。[/yellow]")
+        raise SystemExit(1) from None
+    if not creds:
+        err_console.print("[red]微信登录失败或超时，请重试。[/red]")
+        raise SystemExit(1)
+
+    # 写入 config.yaml platforms.weixin 段
+    home_path = Path(home).expanduser().resolve() if home else _setup_home()
+    config_path = home_path / "config.yaml"
+    config = load_config(config_path) if config_path.is_file() else {}
+    platforms = config.setdefault("platforms", {})
+    if isinstance(platforms, list):
+        # 新格式：显式列表 → 追加/更新 weixin 条目
+        entry = next((e for e in platforms if isinstance(e, dict) and e.get("platform") == "weixin"), None)
+        if entry is None:
+            entry = {"platform": "weixin"}
+            platforms.append(entry)
+        entry["enabled"] = True
+        entry.setdefault("settings", {})
+        entry["settings"]["account_id"] = creds["account_id"]
+        entry["settings"]["token"] = creds["token"]
+        if creds.get("base_url"):
+            entry["settings"]["base_url"] = creds["base_url"]
+    else:
+        platforms["enabled"] = [p for p in platforms.get("enabled", []) if p != "weixin"] + ["weixin"]
+        weixin_cfg = platforms.setdefault("weixin", {})
+        weixin_cfg["account_id"] = creds["account_id"]
+        weixin_cfg["token"] = creds["token"]
+        if creds.get("base_url"):
+            weixin_cfg["base_url"] = creds["base_url"]
+
+    from devai.utils import save_config
+
+    save_config(config, config_path)
+    console.print(
+        f"[bold green]✅ 微信绑定成功！[/bold green] account_id={creds['account_id']}\n"
+        f"已写入 {config_path}\n"
+        f"启动方式：`devai gateway start -p weixin` 或直接重启 web 服务（随启）。"
+    )
 
 
 @gateway.command("start")

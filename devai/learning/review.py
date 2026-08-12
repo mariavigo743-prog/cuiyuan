@@ -95,7 +95,7 @@ and thorough markdown instructions in the body.
 
 COMBINED_REVIEW_PROMPT = """\
 You are a background reviewer for DevAI. Analyze this conversation and decide
-whether to update the user's memory, create a skill, or both.
+whether to update the user's memory, update the skill library, or both.
 
 ## Conversation Summary
 
@@ -112,19 +112,35 @@ whether to update the user's memory, create a skill, or both.
 ## Instructions
 
 1. Decide what changes (if any) are needed.
-2. Respond with a JSON object:
+2. For skills, be ACTIVE about improving existing ones (reference Hermes
+   background_review.py): most productive sessions produce at least one skill
+   update. When an existing skill in `## Existing Skills` matches what the
+   conversation taught, prefer `patch_skill`/`edit_skill` over creating a new
+   overlapping skill. Use `archive_skill` only for clearly obsolete skills.
+3. Respond with a JSON object:
 
 ```json
 {{
   "memory": null or {{"action": "update_memory", "new_facts": [...], "reasoning": "..."}},
-  "skill": null or {{"action": "create_skill", "name": "...", "category": "...", "description": "...", "content": "..."}},
+  "skill": null or {{
+    "action": "create_skill" | "patch_skill" | "edit_skill" | "archive_skill",
+    "name": "skill-name-in-kebab-case",
+    "category": "category-name",             // create only
+    "description": "brief description",       // create only
+    "content": "Full SKILL.md content",       // create / edit
+    "old_text": "exact text to find",         // patch only
+    "new_text": "replacement text",           // patch only
+    "reasoning": "brief explanation"
+  }},
   "reasoning": "combined reasoning for all decisions"
 }}
 ```
 
-Be conservative. Only capture explicit information. Only create skills for clear,
-reusable patterns. Respond with both memory and skill set to null if nothing is
-needed.
+Be conservative about memory — only capture explicit information. For skills:
+`create_skill` only for genuinely new reusable patterns; `patch_skill` to add a
+pitfall / broaden a trigger in an existing skill; `edit_skill` for a full
+rewrite of an existing skill. Respond with both memory and skill set to null if
+nothing is needed.
 """
 
 
@@ -235,8 +251,17 @@ class BackgroundReviewer:
                 parts.append(f"Updated memory ({len(facts)} new fact{'s' if len(facts) != 1 else ''})")
 
             skill_result = latest.get("skill")
-            if skill_result and skill_result.get("action") == "create_skill":
-                parts.append(f"Created skill '{skill_result.get('name', 'unknown')}'")
+            if skill_result:
+                action = skill_result.get("action", "")
+                name = skill_result.get("name", "unknown")
+                if action == "create_skill":
+                    parts.append(f"Created skill '{name}'")
+                elif action == "patch_skill":
+                    parts.append(f"Patched skill '{name}'")
+                elif action == "edit_skill":
+                    parts.append(f"Edited skill '{name}'")
+                elif action == "archive_skill":
+                    parts.append(f"Archived skill '{name}'")
 
             if not parts:
                 return None
@@ -330,7 +355,7 @@ class BackgroundReviewer:
                 result["memory"] = mem_result
 
             if parsed.get("skill"):
-                skill_result = self._execute_skill_create(parsed["skill"])
+                skill_result = self._execute_skill_decision(parsed["skill"])
                 result["skill"] = skill_result
 
             result["reasoning"] = parsed.get("reasoning", "")
@@ -536,10 +561,12 @@ class BackgroundReviewer:
 
         return result
 
-    def _execute_skill_create(self, skill_decision: dict[str, Any]) -> dict[str, Any]:
-        """Execute a skill creation decision.
+    def _execute_skill_decision(self, skill_decision: dict[str, Any]) -> dict[str, Any]:
+        """Execute a skill decision (create / patch / edit / archive).
 
-        Creates a new skill using the skill manager.
+        Dispatch on ``action`` to the corresponding skill manager function.
+        `create` marks agent_created=True; patch/edit/archive reuse the
+        manager's existing operations (archive = move to .archive/, auto-hidden).
         """
         result = dict(skill_decision)
         try:
@@ -548,38 +575,92 @@ class BackgroundReviewer:
                 result["error"] = "No skills directory configured"
                 return result
 
-            from devai.skills.manager import create_skill
-
-            name = skill_decision.get("name", "")
-            category = skill_decision.get("category", "general")
-            content = skill_decision.get("content", "")
-
-            if not name or not content:
-                result["error"] = "Missing skill name or content"
-                return result
-
-            create_result = create_skill(
-                name=name,
-                category=category,
-                content=content,
-                skills_dir=Path(skills_dir),
-                agent_created=True,
+            from devai.skills.manager import (
+                create_skill,
+                delete_skill,
+                edit_skill,
+                patch_skill,
             )
 
-            if create_result["success"]:
-                result["created"] = True
-                result["path"] = create_result["path"]
-                logger.info("Skill review: created skill '%s'", name)
+            name = skill_decision.get("name", "")
+            action = skill_decision.get("action", "create_skill")
+            skills_dir_p = Path(skills_dir)
+
+            if action == "create_skill":
+                category = skill_decision.get("category", "general")
+                content = skill_decision.get("content", "")
+                if not name or not content:
+                    result["error"] = "Missing skill name or content"
+                    return result
+                r = create_skill(
+                    name=name, category=category, content=content,
+                    skills_dir=skills_dir_p, agent_created=True,
+                )
+                result["created"] = r.get("success", False)
+                result["path"] = r.get("path")
+                if not r.get("success"):
+                    result["error"] = r.get("error", "Unknown error")
+                else:
+                    # usage 追踪：标记 agent_created（B2 curator 的生命周期依据）
+                    try:
+                        from devai.skills.usage import mark_agent_created
+                        mark_agent_created(name, skills_dir_p / ".usage.json")
+                    except Exception:
+                        logger.debug("mark_agent_created 失败", exc_info=True)
+                    logger.info("Skill review: created skill '%s'", name)
+
+            elif action == "edit_skill":
+                content = skill_decision.get("content", "")
+                if not name or not content:
+                    result["error"] = "Missing name or content for edit_skill"
+                    return result
+                r = edit_skill(name=name, content=content, skills_dir=skills_dir_p)
+                result["edited"] = r.get("success", False)
+                result["path"] = r.get("path")
+                if not r.get("success"):
+                    result["error"] = r.get("error", "Unknown error")
+                else:
+                    logger.info("Skill review: edited skill '%s'", name)
+
+            elif action == "patch_skill":
+                old_text = skill_decision.get("old_text", "")
+                new_text = skill_decision.get("new_text", "")
+                if not name or not old_text:
+                    result["error"] = "Missing name or old_text for patch_skill"
+                    return result
+                r = patch_skill(
+                    name=name, old_text=old_text, new_text=new_text,
+                    skills_dir=skills_dir_p,
+                )
+                result["patched"] = r.get("success", False)
+                result["path"] = r.get("path")
+                if not r.get("success"):
+                    result["error"] = r.get("error", "Unknown error")
+                else:
+                    logger.info("Skill review: patched skill '%s'", name)
+
+            elif action == "archive_skill":
+                if not name:
+                    result["error"] = "Missing name for archive_skill"
+                    return result
+                r = delete_skill(name=name, skills_dir=skills_dir_p)
+                result["archived"] = r.get("success", False)
+                result["archived_path"] = r.get("archived_path")
+                if not r.get("success"):
+                    result["error"] = r.get("error", "Unknown error")
+                else:
+                    logger.info("Skill review: archived skill '%s'", name)
+
             else:
-                result["created"] = False
-                result["error"] = create_result.get("error", "Unknown error")
+                result["error"] = f"Unknown skill action: {action}"
+                return result
 
             # Update the review counter
             with self._lock:
                 self._last_skill_review = self._get_current_turn_count()
 
         except Exception as exc:
-            logger.exception("Failed to create skill from review")
+            logger.exception("Failed to execute skill decision")
             result["error"] = str(exc)
             result["success"] = False
 

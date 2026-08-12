@@ -216,11 +216,55 @@ class CronJobStore:
     # ── 计算下次运行时间 ──
 
     @staticmethod
+    def _parse_interval_seconds(value: Any) -> int:
+        """解析 interval 值（秒数 int 或 "30m"/"2h"/"1d" 字符串）→ 秒。"""
+        if isinstance(value, int):
+            return value
+        s = str(value).strip().lower()
+        if not s:
+            raise ValueError(f"无效的 interval: {value!r}")
+        # 纯数字 = 秒（兼容旧数据）
+        if s.isdigit():
+            return int(s)
+        # 带单位：m/h/d
+        unit_map = {"m": 60, "h": 3600, "d": 86400, "s": 1}
+        unit = s[-1]
+        if unit not in unit_map:
+            raise ValueError(f"无效的 interval 单位: {value!r}（支持 s/m/h/d）")
+        num = s[:-1]
+        if not num.isdigit():
+            raise ValueError(f"无效的 interval: {value!r}")
+        return int(num) * unit_map[unit]
+
+    @staticmethod
+    def _parse_oneshot(value: Any, from_time: Optional[datetime] = None) -> datetime:
+        """解析 one-shot 调度：ISO 时间戳或相对时长（"30m"/"2h"/"1d"）。"""
+        base = from_time or local_now()
+        s = str(value).strip()
+        if not s:
+            raise ValueError("one-shot 调度值为空")
+        # 相对时长：数字+单位（30m/2h/1d）
+        if s[-1].lower() in ("m", "h", "d", "s") and s[:-1].isdigit():
+            secs = CronJobStore._parse_interval_seconds(s)
+            return base + timedelta(seconds=secs)
+        # ISO 时间戳
+        try:
+            dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt
+        except ValueError:
+            raise ValueError(f"无效的 one-shot 时间: {s!r}（用 ISO 时间或 30m/2h/1d）")
+
+    @staticmethod
     def _compute_next_run(schedule: dict, from_time: Optional[datetime] = None) -> datetime:
         """根据调度配置计算下次运行时间。
 
         Args:
-            schedule: ``{"type": "cron"|"interval", "value": ...}``。
+            schedule: ``{"type": "cron"|"interval"|"oneshot", "value": ...}``。
+                - cron: 5 字段表达式，如 "0 9 * * *"
+                - interval: 秒数 int 或 "30m"/"2h"/"1d"（支持每隔 N 天）
+                - oneshot: ISO 时间戳或相对时长 "30m"/"2h"/"1d"
             from_time: 计算起点。默认为当前 UTC。
 
         Returns:
@@ -235,7 +279,9 @@ class CronJobStore:
         if schedule_type == "cron":
             return _next_cron_time(str(value), from_time)
         elif schedule_type == "interval":
-            return _next_interval_time(int(value), from_time)
+            return _next_interval_time(CronJobStore._parse_interval_seconds(value), from_time)
+        elif schedule_type == "oneshot":
+            return CronJobStore._parse_oneshot(value, from_time)
         else:
             raise ValueError(f"不支持的调度类型: {schedule_type!r}")
 
@@ -250,12 +296,14 @@ class CronJobStore:
         *,
         delivery: str = "origin",
         enabled: bool = True,
+        repeat_times: Optional[int] = None,
     ) -> dict:
         """创建定时任务。
 
         Args:
             name: 任务名称。
             description: 任务描述。
+            repeat_times: 可选，最多执行 N 次后自动停用（0/None = 无限）。
             prompt: 要执行的提示词。
             schedule: 调度配置，
                       格式：``{"type": "cron", "value": "0 9 * * *"}``
@@ -293,6 +341,8 @@ class CronJobStore:
             "fail_count": 0,
             "last_error": None,
             "max_retries": _DEFAULT_MAX_RETRIES,
+            "repeat_times": repeat_times,
+            "runs": [],
         }
 
         with self._lock:
@@ -351,7 +401,7 @@ class CronJobStore:
         """
         updateable = {
             "name", "description", "prompt", "schedule",
-            "delivery", "enabled", "max_retries",
+            "delivery", "enabled", "max_retries", "repeat_times",
         }
         now = local_now()
 
@@ -472,15 +522,42 @@ class CronJobStore:
                 job["fail_count"] = job.get("fail_count", 0) + 1
                 job["last_error"] = error[:2000] if error else "Unknown error"
 
-            # 计算下次运行时间
-            try:
-                next_run = self._compute_next_run(job["schedule"], from_time=now)
-                job["next_run_at"] = next_run.isoformat()
-            except ValueError as exc:
-                logger.error(
-                    "无法计算任务 %s 的下次运行时间: %s", job_id, exc,
-                )
-                # 保持当前 next_run_at 不变
+            # 记录执行历史（Hermes runs 台账）
+            run_rec = {
+                "ts": now.isoformat(),
+                "success": bool(success),
+                "output": (output or "")[:2000],
+                "error": (error or "")[:500],
+            }
+            runs = job.get("runs") or []
+            runs.insert(0, run_rec)
+            job["runs"] = runs[:50]  # 最多保留 50 条
+
+            # 计算下次运行时间（oneshot 跑完自动停用；repeat.times 跑满自动停）
+            should_disable = False
+            schedule_type = job.get("schedule", {}).get("type", "cron")
+            if schedule_type == "oneshot":
+                should_disable = True  # 一次性任务跑完即止
+            else:
+                repeat_times = job.get("repeat_times")
+                if repeat_times and int(repeat_times) > 0:
+                    if job.get("run_count", 0) >= int(repeat_times):
+                        should_disable = True  # 跑满指定次数
+
+            if should_disable:
+                job["enabled"] = False
+                job["next_run_at"] = None
+                logger.info("定时任务 %s 已完成（%s），自动停用", job_id,
+                            "一次性" if schedule_type == "oneshot" else f"跑满 {repeat_times} 次")
+            else:
+                try:
+                    next_run = self._compute_next_run(job["schedule"], from_time=now)
+                    job["next_run_at"] = next_run.isoformat()
+                except ValueError as exc:
+                    logger.error(
+                        "无法计算任务 %s 的下次运行时间: %s", job_id, exc,
+                    )
+                    # 保持当前 next_run_at 不变
 
             job["updated_at"] = now.isoformat()
             self._save_jobs(jobs)

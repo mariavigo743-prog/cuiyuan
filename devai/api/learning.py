@@ -172,11 +172,10 @@ def _review_worker(
                 changes.append(f"记忆 +{added}")
 
         skill = parsed.get("skill")
-        if isinstance(skill, dict) and skill.get("action") == "create_skill":
-            name = str(skill.get("name") or "").strip()
-            created = _apply_skill(skill, skills_dir)
-            if created:
-                changes.append(f"技能「{name}」")
+        if isinstance(skill, dict) and skill.get("action"):
+            applied, label = _apply_skill_decision(skill, skills_dir)
+            if applied:
+                changes.append(label)
 
         if changes:
             logger.info(
@@ -340,28 +339,76 @@ def _apply_memory(memory_store: Any, facts: list[str]) -> int:
     return added
 
 
-def _apply_skill(skill_decision: dict[str, Any], skills_dir: Optional[Path]) -> bool:
-    """按复盘决策创建技能。返回是否创建成功。"""
+def _apply_skill_decision(
+    skill_decision: dict[str, Any], skills_dir: Optional[Path],
+) -> tuple[bool, str]:
+    """按复盘决策执行技能动作（create / patch / edit / archive）。
+
+    参考 Hermes background_review.py：review 不只建新技能，还改进已有技能
+    （patch/edit）与归档过时技能。返回 (是否成功, 人类可读标签)。
+
+    Returns:
+        (applied, label)：applied 表示成功执行，label 用于学习变更日志。
+    """
     if not skills_dir:
-        return False
+        return False, ""
     try:
-        from devai.skills.manager import create_skill
-
-        name = str(skill_decision.get("name") or "").strip()
-        category = str(skill_decision.get("category") or "general").strip() or "general"
-        content = str(skill_decision.get("content") or "").strip()
-        if not name or not content:
-            logger.debug("复盘技能决策缺 name/content，跳过")
-            return False
-
-        result = create_skill(
-            name=name,
-            category=category,
-            content=content,
-            skills_dir=Path(skills_dir),
-            agent_created=True,
+        from devai.skills.manager import (
+            create_skill,
+            delete_skill,
+            edit_skill,
+            patch_skill,
         )
-        return bool(result.get("success"))
+
+        action = str(skill_decision.get("action") or "create_skill").strip()
+        name = str(skill_decision.get("name") or "").strip()
+        skills_dir_p = Path(skills_dir)
+
+        if action == "create_skill":
+            category = str(skill_decision.get("category") or "general").strip() or "general"
+            content = str(skill_decision.get("content") or "").strip()
+            if not name or not content:
+                logger.debug("复盘技能决策缺 name/content，跳过")
+                return False, ""
+            result = create_skill(
+                name=name, category=category, content=content,
+                skills_dir=skills_dir_p, agent_created=True,
+            )
+            if result.get("success"):
+                # usage 追踪：标记 agent_created（B2 curator 的生命周期依据）
+                try:
+                    from devai.skills.usage import mark_agent_created
+                    mark_agent_created(name, skills_dir_p / ".usage.json")
+                except Exception:
+                    logger.debug("mark_agent_created 失败", exc_info=True)
+            return bool(result.get("success")), f"技能「{name}」"
+
+        if action == "edit_skill":
+            content = str(skill_decision.get("content") or "").strip()
+            if not name or not content:
+                return False, ""
+            result = edit_skill(name=name, content=content, skills_dir=skills_dir_p)
+            return bool(result.get("success")), f"技能「{name}」已修正"
+
+        if action == "patch_skill":
+            old_text = str(skill_decision.get("old_text") or "").strip()
+            new_text = str(skill_decision.get("new_text") or "").strip()
+            if not name or not old_text:
+                return False, ""
+            result = patch_skill(
+                name=name, old_text=old_text, new_text=new_text,
+                skills_dir=skills_dir_p,
+            )
+            return bool(result.get("success")), f"技能「{name}」已完善"
+
+        if action == "archive_skill":
+            if not name:
+                return False, ""
+            result = delete_skill(name=name, skills_dir=skills_dir_p)
+            return bool(result.get("success")), f"技能「{name}」已归档"
+
+        logger.debug("未知技能动作 %s，跳过", action)
+        return False, ""
     except Exception:
-        logger.exception("复盘创建技能失败")
-        return False
+        logger.exception("复盘技能动作失败")
+        return False, ""

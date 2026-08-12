@@ -43,10 +43,13 @@ EVENTS = (
 )
 
 # 支持的动作
-ACTIONS = ("log", "webhook", "command")
+ACTIONS = ("log", "webhook", "command", "notify")
 
 # 最大动作并发/频率控制（防止钩子拖慢主流程）
 _MAX_ACTIONS = 10
+
+# 钩子触发历史存储（供前端查看触发记录）
+_HISTORY_MAX = 200  # 每个租户最多保留的触发记录
 
 
 def _now_iso() -> str:
@@ -61,8 +64,10 @@ class HookStore:
 
     def __init__(self, hooks_path: Optional[Path] = None) -> None:
         self._path = hooks_path or (get_devai_home() / "hooks.json")
+        self._history_path = self._path.with_name("hooks_history.json")
         self._lock = threading.Lock()
         self._hooks: list[dict[str, Any]] = []
+        self._history: list[dict[str, Any]] = []  # 触发记录（时间倒序）
         self._load()
 
     def _load(self) -> None:
@@ -76,12 +81,26 @@ class HookStore:
         except (json.JSONDecodeError, OSError) as e:
             logger.warning("加载钩子配置失败: %s", e)
             self._hooks = []
+        # 加载触发历史
+        try:
+            if self._history_path.is_file():
+                hdata = json.loads(self._history_path.read_text(encoding="utf-8"))
+                self._history = hdata.get("history", [])
+        except (json.JSONDecodeError, OSError) as e:
+            logger.warning("加载钩子历史失败: %s", e)
+            self._history = []
 
     def _save(self) -> None:
         """原子写入钩子配置。"""
         data = {"version": "1.0", "hooks": self._hooks}
         content = json.dumps(data, ensure_ascii=False, indent=2)
         atomic_replace(self._path, content + "\n")
+
+    def _save_history(self) -> None:
+        """原子写入触发历史（最近 _HISTORY_MAX 条）。"""
+        data = {"version": "1.0", "history": self._history[:_HISTORY_MAX]}
+        content = json.dumps(data, ensure_ascii=False, indent=2)
+        atomic_replace(self._history_path, content + "\n")
 
     # ── CRUD ────────────────────────────────────────────────────────────────
 
@@ -239,17 +258,32 @@ class HookStore:
         """在后台线程执行单个钩子。"""
         action = hook.get("action", "")
         config = hook.get("config") or {}
+        ok = False
+        detail = ""
         try:
             if action == "log":
                 self._action_log(hook, payload, config)
+                ok = True
             elif action == "webhook":
                 self._action_webhook(hook, payload, config)
+                ok = True
             elif action == "command":
                 self._action_command(hook, payload, config)
+                ok = True
+            elif action == "notify":
+                self._action_notify(hook, payload, config)
+                ok = True
             else:
                 logger.warning("未知钩子动作: %s", action)
+                detail = f"未知动作: {action}"
         except Exception as e:
             logger.warning("钩子 %s 执行失败: %s", hook.get("id"), e)
+            detail = str(e)
+        # 记录触发历史（成功/失败都记，供前端查看）
+        try:
+            self._record_history(hook, payload, ok=ok, detail=detail)
+        except Exception:
+            logger.debug("钩子历史记录失败", exc_info=True)
 
     def _action_log(self, hook: dict, payload: dict, config: dict) -> None:
         """日志动作 — 追加到日志文件。"""
@@ -262,7 +296,7 @@ class HookStore:
         logger.debug("钩子日志写入 %s", log_file)
 
     def _action_webhook(self, hook: dict, payload: dict, config: dict) -> None:
-        """Webhook 动作 — POST 到远程 URL。"""
+        """Webhook 动作 — POST 到远程 URL（支持自定义 headers）。"""
         import httpx
 
         url = config.get("url", "")
@@ -270,8 +304,62 @@ class HookStore:
             logger.warning("webhook 钩子缺少 url")
             return
         headers = config.get("headers", {})
+        # 兼容 headers 存为 JSON 字符串的情况
+        if isinstance(headers, str):
+            try:
+                headers = json.loads(headers)
+            except json.JSONDecodeError:
+                headers = {}
         resp = httpx.post(url, json=payload, headers=headers, timeout=10.0)
         resp.raise_for_status()
+
+    def _action_notify(self, hook: dict, payload: dict, config: dict) -> None:
+        """通知动作 — 弹顶栏通知（复用通知中心，前端轮询拉取）。"""
+        # 写入一个轻量通知标记，前端通知中心聚合时读取。
+        # 复用 guardian alerts 的存储模式：hooks.json 旁 hooks_notifications.jsonl
+        try:
+            notify_path = self._path.with_name("hooks_notifications.jsonl")
+            notify_path.parent.mkdir(parents=True, exist_ok=True)
+            rec = {
+                "id": "hnotify-" + uuid.uuid4().hex[:10],
+                "ts": _now_iso(),
+                "hook_name": hook.get("name", ""),
+                "event": payload.get("event", ""),
+                "tenant_id": hook.get("tenant_id", "default"),
+                "title": config.get("title") or f"钩子触发：{hook.get('name', '')}",
+                "message": config.get("message") or f"事件 {payload.get('event', '')} 已触发",
+            }
+            with self._lock, open(notify_path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            logger.debug("钩子通知写入 %s", notify_path)
+        except Exception as e:
+            logger.warning("钩子通知写入失败: %s", e)
+
+    def _record_history(self, hook: dict, payload: dict, *, ok: bool, detail: str) -> None:
+        """记录一次钩子触发历史（成功/失败）。"""
+        rec = {
+            "id": "hhist-" + uuid.uuid4().hex[:10],
+            "ts": _now_iso(),
+            "hook_id": hook.get("id", ""),
+            "hook_name": hook.get("name", ""),
+            "event": payload.get("event", ""),
+            "action": hook.get("action", ""),
+            "tenant_id": hook.get("tenant_id", "default"),
+            "ok": ok,
+            "detail": detail,
+        }
+        with self._lock:
+            self._history.insert(0, rec)
+            if len(self._history) > _HISTORY_MAX:
+                self._history = self._history[:_HISTORY_MAX]
+            self._save_history()
+
+    def list_history(self, limit: int = 50, tenant_id: str = "default") -> list[dict[str, Any]]:
+        """列出触发历史（时间倒序，按租户过滤）。"""
+        with self._lock:
+            rows = [dict(r) for r in self._history
+                    if r.get("tenant_id", "default") == tenant_id]
+        return rows[:limit]
 
     def _action_command(self, hook: dict, payload: dict, config: dict) -> None:
         """命令动作 — 执行 shell 命令。

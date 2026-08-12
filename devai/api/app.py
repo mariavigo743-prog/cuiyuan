@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from devai.api.middleware import AuthMiddleware, TenantIsolationMiddleware
-from devai.api.routes import audit, auth, budget, bundles, chat, conversations, cron, export, guardian, hooks, knowledge, memories, plugins, settings, skills, stats, workspace
+from devai.api.routes import audit, auth, budget, bundles, chat, conversations, cron, cua, diary, eval, export, guardian, hooks, knowledge, mcp, memories, notifications, plugins, settings, skills, stats, traces, weixin, workspace
 
 logger = logging.getLogger(__name__)
 
@@ -68,11 +68,55 @@ async def lifespan(app: FastAPI):
     # Startup
     logger.info("DevAI API 启动中 (version=0.1.0)...")
 
-    # 启动 cron 调度器（后台线程）
+    # 启动 cron 调度器（后台线程）——注入真实 executor，否则定时任务永远执行失败
     try:
         from devai.cron.scheduler import start_scheduler
-        start_scheduler()
-        logger.info("Cron 调度器已启动")
+
+        def _cron_executor(job: dict) -> str:
+            """定时任务执行器：用 litellm 引擎跑任务 prompt，返回结果文本。
+
+            同步签名（scheduler 同步调用 executor），内部在独立线程跑异步引擎
+            （避免 "asyncio.run cannot be called from a running event loop"——
+            手动 run 端点是 async，调度器 tick 是普通线程，两种上下文都要兼容）。
+            """
+            import asyncio
+            import threading
+
+            from devai.agent.litellm_engine import litellm_chat_stream
+
+            prompt = job.get("prompt", "")
+            if not prompt:
+                return "[无提示词]"
+
+            async def _run() -> str:
+                parts: list[str] = []
+                async for kind, data in litellm_chat_stream(
+                    system_prompt="你是一个定时任务执行器。请完成以下任务并输出结果。",
+                    user_message=prompt,
+                    max_tool_rounds=10,
+                ):
+                    if kind == "text" and data.get("content"):
+                        parts.append(data["content"])
+                return "".join(parts).strip()
+
+            result_box: list[str] = []
+
+            def _thread() -> None:
+                try:
+                    result_box.append(asyncio.run(_run()))
+                except Exception as e:
+                    logger.exception("定时任务执行失败 (job=%s)", job.get("id"))
+                    result_box.append(f"[执行失败: {e}]")
+
+            t = threading.Thread(target=_thread, daemon=True)
+            t.start()
+            t.join(timeout=300)  # 最长 5 分钟
+            if t.is_alive():
+                return "[执行超时]"
+            return result_box[0] if result_box else "[无结果]"
+
+        start_scheduler(executor=_cron_executor)
+        logger.info("Cron 调度器已启动（executor 已注入）")
     except Exception:
         logger.exception("Cron 调度器启动失败")
 
@@ -84,6 +128,14 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.exception("记忆维护线程启动失败")
 
+    # 启动每日日记提醒线程（当天未写日记 → 顶栏通知）
+    try:
+        from devai.diary.reminder import start_diary_reminder
+        start_diary_reminder()
+        logger.info("每日日记提醒线程已启动")
+    except Exception:
+        logger.exception("每日日记提醒线程启动失败")
+
     # 启动守护监控线程（事件驱动：磁盘/进程/URL/关键词）
     try:
         from devai.guardian import start_guardian
@@ -91,6 +143,14 @@ async def lifespan(app: FastAPI):
         logger.info("守护监控线程已启动")
     except Exception:
         logger.exception("守护监控线程启动失败")
+
+    # 启动技能 curator 线程（长期未用技能自动归档到 .archive/，参考 Hermes curator）
+    try:
+        from devai.skills.curator import start_curator
+        start_curator()
+        logger.info("技能 curator 线程已启动")
+    except Exception:
+        logger.exception("技能 curator 线程启动失败")
 
     # 启动审批过期清理线程（客户端断连/超时未清理的审批条目定期回收）
     try:
@@ -116,6 +176,11 @@ async def lifespan(app: FastAPI):
     try:
         from devai.memory.maintenance import stop_maintenance
         stop_maintenance()
+    except Exception:
+        pass
+    try:
+        from devai.skills.curator import stop_curator
+        stop_curator()
     except Exception:
         pass
     try:
@@ -249,11 +314,18 @@ def create_app() -> FastAPI:
     app.include_router(export.router, prefix="/api/v1")
     app.include_router(audit.router, prefix="/api/v1")
     app.include_router(budget.router, prefix="/api/v1")
+    app.include_router(cua.router, prefix="/api/v1")
+    app.include_router(diary.router, prefix="/api/v1")
     app.include_router(guardian.router, prefix="/api/v1")
+    app.include_router(mcp.router, prefix="/api/v1")
     app.include_router(plugins.router, prefix="/api/v1")
     app.include_router(settings.router, prefix="/api/v1")
     app.include_router(stats.router, prefix="/api/v1")
+    app.include_router(traces.router, prefix="/api/v1")
+    app.include_router(eval.router, prefix="/api/v1")
     app.include_router(workspace.router, prefix="/api/v1")
+    app.include_router(weixin.router, prefix="/api/v1")
+    app.include_router(notifications.router, prefix="/api/v1")
 
     # ── 静态文件 (Dashboard) ─────────────────────────────────────────────────
     from fastapi.staticfiles import StaticFiles

@@ -48,6 +48,8 @@ LOW_RISK_TOOLS = frozenset({
     "read_file", "glob", "grep", "web_search", "weather", "translate",
     "memory", "memory_search", "memory_add", "session_search",
     "knowledge_base", "timer",
+    "todo",  # 任务规划（纯内存状态，无副作用）
+    "clock",  # 时钟查询（纯只读）
 })
 HIGH_RISK_TOOLS = frozenset({
     "bash", "write_file", "edit_file",
@@ -55,6 +57,7 @@ HIGH_RISK_TOOLS = frozenset({
     "screen_key", "screen_drag",  # 屏幕自动操作（真实点击/输入/移动/按键，必须审批）
     "open_webpage",  # 打开真实浏览器窗口（占用前台，必须审批）
     "screen_takeover",  # 开启接管模式（授权期间免审批，开启本身需审批）
+    "python_exec",  # 执行任意 Python 代码（与 bash 同级，需审批）
 })
 
 _budget_dir = None  # 惰性初始化
@@ -69,12 +72,39 @@ def _get_path(tenant_id: str = "default") -> Path:
     return _budget_dir / f"{safe}.json"
 
 
+# ── MCP 工具名启发式风险 ─────────────────────────────────────────────────────
+# MCP 工具名是动态的 "server__tool" 格式（如 cua-driver__click），无法预枚举。
+# 用工具名关键词判断真实系统操作的风险：含以下动作词的 MCP 工具视为高危
+# （真实移动鼠标/键盘/拖拽/滚轮），否则只读类（screenshot/capture）走 medium。
+_MCP_HIGH_ACTION_WORDS = (
+    "click", "move", "scroll", "drag", "type", "press", "key", "double",
+    "write", "open", "launch", "execute", "install", "delete", "drop",
+)
+_MCP_LOW_ACTION_WORDS = (
+    "screenshot", "capture", "list", "get", "read", "status", "info",
+    "size", "position",
+)
+
+
 def tool_risk_level(tool_name: str) -> str:
-    """返回工具的风险等级。未知工具默认 low（不阻塞）。"""
+    """返回工具的风险等级。未知工具默认 medium（不阻塞）。
+
+    MCP 工具（含 ``__`` 分隔符，如 ``cua-driver__click``）无法精确枚举，
+    用工具名关键词启发式判断：命中高危动作词 → HIGH；命中只读词 → medium；
+    其余 medium。这保证 cua-driver 等真实系统操作默认进审批而不是只耗预算。
+    """
     if tool_name in HIGH_RISK_TOOLS:
         return RISK_HIGH
     if tool_name in LOW_RISK_TOOLS:
         return RISK_LOW
+    if "__" in tool_name:
+        # MCP 工具：按工具名关键词启发式
+        lower = tool_name.lower()
+        if any(word in lower for word in _MCP_HIGH_ACTION_WORDS):
+            return RISK_HIGH
+        if any(word in lower for word in _MCP_LOW_ACTION_WORDS):
+            return RISK_MEDIUM
+        return RISK_MEDIUM
     return RISK_MEDIUM
 
 

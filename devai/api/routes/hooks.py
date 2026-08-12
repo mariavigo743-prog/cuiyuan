@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from devai.api.deps import get_current_user
@@ -98,3 +98,16 @@ async def delete_hook(hook_id: str, user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="钩子不存在")
     logger.info("用户 %s 删除钩子 %s", user["user_id"], hook_id)
     return {"success": True, "deleted": hook_id}
+
+
+@router.get("/history", summary="钩子触发历史")
+async def list_hook_history(
+    limit: int = Query(50, ge=1, le=200),
+    user: dict = Depends(get_current_user),
+):
+    """列出当前租户钩子的触发历史（成功/失败，时间倒序）。"""
+    store = get_hook_store()
+    return {
+        "history": store.list_history(limit=limit, tenant_id=user["tenant_id"]),
+        "tenant_id": user["tenant_id"],
+    }

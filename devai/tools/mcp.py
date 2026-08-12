@@ -454,6 +454,33 @@ class MCPClient:
             definitions.append(definition)
         return definitions
 
+    @staticmethod
+    def _compact_structured(obj: Any, _depth: int = 0) -> str:
+        """序列化 structuredContent，保留结构但截断超长字段。
+
+        cua-driver 的 get_window_state 会返回 elements 数组（含 element_token /
+        frame / snapshot_id），但可能混入 base64 截图等超长字段。这里：
+        - 保留 dict 的 key / 数组结构
+        - 超长字符串（如 base64 图片）截断为 `{长度} chars`
+        - 深层嵌套（防御循环引用）截断
+        """
+        _MAX_STR = 400
+        _MAX_DEPTH = 6
+
+        if _depth > _MAX_DEPTH:
+            return "…"
+        if isinstance(obj, str):
+            return obj if len(obj) <= _MAX_STR else f"<{len(obj)} chars: {obj[:_MAX_STR]}…>"
+        if isinstance(obj, dict):
+            items = [f"{k}: {MCPClient._compact_structured(v, _depth + 1)}" for k, v in obj.items()]
+            return "{" + ", ".join(items) + "}"
+        if isinstance(obj, list):
+            if len(obj) > 40:
+                head = obj[:40]
+                return "[" + ", ".join(MCPClient._compact_structured(v, _depth + 1) for v in head) + f", …({len(obj)} total)]"
+            return "[" + ", ".join(MCPClient._compact_structured(v, _depth + 1) for v in obj) + "]"
+        return str(obj)
+
     async def call_tool(self, full_name: str, args: dict = None) -> str:
         """调用 MCP 工具并返回文本结果。
 
@@ -500,22 +527,39 @@ class MCPClient:
             prefix = ""
 
         content_items = result.get("content", [])
-        if not content_items:
-            return f"{prefix}(no content)"
-
         parts = []
-        for item in content_items:
-            if item.get("type") == "text":
-                parts.append(item.get("text", ""))
-            elif item.get("type") == "resource":
-                # 针对资源类型，返回 URI 和 mimeType
-                uri = item.get("uri", "?")
-                text = item.get("text", "")
-                mime = item.get("mimeType", "application/octet-stream")
-                parts.append(f"[Resource: {uri} ({mime})]\n{text}")
-            else:
-                parts.append(json.dumps(item, ensure_ascii=False))
+        if content_items:
+            for item in content_items:
+                if item.get("type") == "text":
+                    parts.append(item.get("text", ""))
+                elif item.get("type") == "resource":
+                    # 针对资源类型，返回 URI 和 mimeType
+                    uri = item.get("uri", "?")
+                    text = item.get("text", "")
+                    mime = item.get("mimeType", "application/octet-stream")
+                    parts.append(f"[Resource: {uri} ({mime})]\n{text}")
+                else:
+                    parts.append(json.dumps(item, ensure_ascii=False))
 
+        # 关键修复：MCP spec 规定服务器的结构化数据在 result["structuredContent"]。
+        # 之前只提取 content[].text，导致 cua-driver 的 get_window_state 返回的
+        # element_token / snapshot_id / frame 被剥掉 → LLM 拿不到元素令牌，
+        # 只能猜像素坐标点击（多次失败）。
+        # 现在把 structuredContent 序列化追加，LLM 可用 element 方式精准点击。
+        structured = result.get("structuredContent")
+        if structured is not None:
+            # 控制大小：只保留必要字段，避免超大 base64/图片撑爆上下文
+            # 注意：_compact_structured 是类静态方法，须用 MCPClient. 前缀，
+            # 否则 NameError 被下方 except 吞掉 → structuredContent 静默丢失。
+            try:
+                parts.append(
+                    "\n[structuredContent]\n" + MCPClient._compact_structured(structured)
+                )
+            except Exception:
+                logger.debug("序列化 structuredContent 失败", exc_info=True)
+
+        if not parts:
+            return f"{prefix}(no content)"
         return prefix + "\n".join(parts)
 
     @property

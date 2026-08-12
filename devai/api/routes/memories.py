@@ -18,13 +18,25 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
-from devai.api.deps import get_current_user
+from devai.api.deps import get_agent_pool, get_current_user
 from devai.memory.store import MemoryStore
 from devai.utils import get_memories_dir
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/memories", tags=["memories"])
+
+
+def _invalidate_pool_sysprompt(tenant_id: str) -> None:
+    """记忆 / SOUL 变更 → 失效该租户的系统提示词缓存。
+
+    记忆快照与 SOUL.md 都是系统提示词的输入，内容变更后缓存若不失效，
+    agent 下一轮会继续用旧提示词（前缀缓存命中了但内容过时）。
+    """
+    try:
+        get_agent_pool().invalidate_sysprompt(tenant_id)
+    except Exception:
+        logger.debug("记忆变更缓存失效失败 (tenant=%s)", tenant_id, exc_info=True)
 
 
 # ── Pydantic 模型 ─────────────────────────────────────────────────────────────
@@ -102,6 +114,10 @@ def _get_memory_store(tenant_id: str) -> MemoryStore:
     meta_store = MemoryMetaStore(tenant_memories_dir)
     store = MemoryStore(home_dir=tenant_memories_dir, meta_store=meta_store)
     store.load_from_disk()
+    # 记忆是系统提示词的输入 → 任何写操作后失效该租户的系统提示词缓存。
+    # 这里的 store 是 API 侧独立实例（不同于 pool 的缓存实例），
+    # 必须显式挂回调，否则前端手动改记忆后 agent 下一轮看不到更新。
+    store.set_change_callback(lambda: _invalidate_pool_sysprompt(tenant_id))
     return store
 
 
@@ -520,3 +536,102 @@ async def resolve_conflict(
     save_conflicts(tenant_id, conflicts)
     logger.info("用户 %s 解决冲突 %s (%s)", user["user_id"], conflict_id, body.action)
     return {"success": True, "conflict_id": conflict_id, "action": body.action}
+
+
+# ── SOUL.md（用户灵魂文件）────────────────────────────────────────────────────
+# 类似 Hermes 的 soul.md：用户可编辑的"身份/人格/风格"设定文件。
+# 与 USER.md（自动沉淀的用户画像条目）不同，SOUL.md 是**用户主动撰写**的
+# 稳定人格设定，注入 system prompt 最前部（身份区，利于前缀缓存命中）。
+
+
+class SoulRequest(BaseModel):
+    """SOUL.md 保存请求。"""
+
+    content: str = Field(..., description="SOUL.md 全文内容")
+
+
+def _get_soul_path(tenant_id: str) -> Path:
+    """返回租户的 SOUL.md 路径（确保目录存在）。"""
+    from devai.api.store import APISessionStore
+
+    safe_tenant = APISessionStore._sanitize_tenant_id(tenant_id)
+    tenant_dir = get_memories_dir() / "tenants" / safe_tenant
+    tenant_dir.mkdir(parents=True, exist_ok=True)
+    return tenant_dir / "SOUL.md"
+
+
+@router.get("/soul", summary="读取 SOUL.md（用户灵魂设定）")
+async def get_soul(
+    user: dict = Depends(get_current_user),
+) -> dict:
+    """读取当前租户的 SOUL.md 内容。
+
+    - 未创建时返回空内容（``content: ""``）。
+    - ``exists`` 标记是否已存在，``char_count`` 为字符数。
+    """
+    tenant_id: str = user["tenant_id"]
+    path = _get_soul_path(tenant_id)
+    content = ""
+    exists = path.is_file()
+    if exists:
+        try:
+            content = path.read_text(encoding="utf-8")
+        except Exception:
+            logger.warning("SOUL.md 读取失败 (path=%s)", path, exc_info=True)
+            content = ""
+    return {"content": content, "exists": exists, "char_count": len(content)}
+
+
+@router.put("/soul", summary="保存 SOUL.md（用户灵魂设定）")
+async def save_soul(
+    body: SoulRequest,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    """保存当前租户的 SOUL.md 全文（原子写 + 上限保护 + 注入扫描）。"""
+    tenant_id: str = user["tenant_id"]
+    content = body.content
+
+    # 上限保护：避免写入超大文件拖慢 system prompt 构建
+    MAX_SOUL_CHARS = 8000
+    if len(content) > MAX_SOUL_CHARS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"SOUL.md 过长（{len(content)} 字符），上限 {MAX_SOUL_CHARS}",
+        )
+
+    # 提示词注入防线：SOUL.md 注入 system prompt 最前部（身份区），
+    # 虽是用户主动写，但保存时仍扫描——防止被诱导粘贴恶意内容进人格区。
+    from devai.security.prompt_guard import scan_injection
+
+    inj_hit = scan_injection(content)
+    if inj_hit:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"内容检测到疑似提示注入模式 ({inj_hit})，已拒绝保存",
+        )
+
+    path = _get_soul_path(tenant_id)
+    try:
+        # 原子写（tempfile + os.replace），与 MemoryStore 一致
+        import os
+        import tempfile
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(content)
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+    except Exception as e:
+        logger.warning("SOUL.md 保存失败 (path=%s): %s", path, e)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"保存失败: {e}")
+
+    logger.info("用户 %s 保存 SOUL.md (%d 字符)", user["user_id"], len(content))
+    _invalidate_pool_sysprompt(tenant_id)
+    return {"success": True, "char_count": len(content)}

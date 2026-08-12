@@ -31,11 +31,21 @@ async def _tool_web_search(query: str, num: int = 5) -> str:
 
     num = max(1, min(num, 10))
 
+    # ── 熔断保护：搜索服务连续失败时快速失败，不真调后端 ──
+    from devai.agent.circuit_breaker import CircuitOpenError, get_breaker
+
+    _search_breaker = get_breaker("search")
+    try:
+        _search_breaker.before_call()
+    except CircuitOpenError as e:
+        return json.dumps({"error": f"搜索服务熔断保护中，请稍后再试。{e}"}, ensure_ascii=False)
+
     # 后端 1: Bocha 搜索（国内可达，质量最好）
     bocha_key = os.environ.get("BOCHA_API_KEY", "")
     if bocha_key:
         result = await _search_bocha(query, num, bocha_key)
         if result is not None:
+            _search_breaker.record_success()
             return result
         logger.warning("Bocha 搜索失败，尝试下一个后端")
 
@@ -44,6 +54,7 @@ async def _tool_web_search(query: str, num: int = 5) -> str:
     if serp_key:
         result = await _search_serpapi(query, num, serp_key)
         if result is not None:
+            _search_breaker.record_success()
             return result
         logger.warning("SerpApi 搜索失败，尝试下一个后端")
 
@@ -52,6 +63,7 @@ async def _tool_web_search(query: str, num: int = 5) -> str:
         result = await _search_bing(query, num)
         if result is not None:
             logger.info("web_search 使用必应免费后端（BoCha 可能额度不足）")
+            _search_breaker.record_success()
             return result
     except Exception as e:
         logger.warning("必应搜索失败: %s", e)
@@ -60,11 +72,13 @@ async def _tool_web_search(query: str, num: int = 5) -> str:
     try:
         result = await _search_duckduckgo(query, num)
         if result is not None:
+            _search_breaker.record_success()
             return result
     except Exception as e:
         logger.warning("DuckDuckGo 搜索失败: %s", e)
 
-    # 全部失败
+    # 全部失败 → 熔断记录失败（连续失败达阈值后触发熔断）
+    _search_breaker.record_failure()
     return json.dumps(
         {"error": "搜索服务暂时无法连接。请检查网络或稍后重试。"},
         ensure_ascii=False,
@@ -263,10 +277,13 @@ async def _tool_memory_search(query: str, memory_store: Optional[Any]) -> str:
         if not results:
             return f"未找到与「{query}」相关的记忆。"
 
-        # 命中的记忆视为"被用到"，更新热度（延迟冷记忆降权）
+        # 命中的记忆视为"被用到"，更新热度 + 访问计数（延迟冷记忆降权）。
+        # 只对活跃 target 计数；归档条目（target=archive）命中不计数。
         meta = getattr(memory_store, "_meta_store", None)
         if meta is not None:
             for r in results[:5]:
+                if r.get("target") not in ("memory", "user"):
+                    continue
                 try:
                     meta.touch(r.get("target", "memory"), r.get("content", ""))
                 except Exception:
@@ -300,6 +317,11 @@ async def _tool_memory_add(content: str, target: str, memory_store: Optional[Any
 
     try:
         result = memory_store.add(target if target in ("memory", "user") else "memory", content)
+        # 注入防线：memory_store.add 内部会扫描注入并返回 "Error: ..."，
+        # 必须检查返回值——否则注入内容被拒仍误导模型"已保存"。
+        result_str = str(result)
+        if result_str.startswith("Error"):
+            return f"记忆未保存：{result_str}"
         return f"已保存记忆: {content[:100]}..."
     except Exception as e:
         return f"保存记忆失败: {e}"

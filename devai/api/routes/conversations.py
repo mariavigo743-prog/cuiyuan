@@ -63,6 +63,10 @@ async def list_conversations(
     # 只返回当前用户自己的会话，避免多用户互相看到对方数据
     conversations = store.list_conversations(tenant_id, limit=limit, user_id=user_id)
     conversations = _with_pinned(store, conversations)
+    # 补 preview（首条用户消息前 60 字），供侧栏会话项预览。
+    # 本地 SQLite 单条轻量查询；limit 上限 200，可接受。
+    for c in conversations:
+        c["preview"] = store.get_first_user_message(c.get("id", ""), max_chars=60)
     return {
         "conversations": conversations,
         "total": len(conversations),

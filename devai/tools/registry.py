@@ -122,13 +122,18 @@ class ToolRegistry:
 
         Returns:
             OpenAI function definitions 列表。
+
+        参考 Hermes tools/registry.py 的 check_fn 门控：工具按前置条件
+        自动出现/消失（check_fn 为 False 或抛异常 → 不进 schema）。
         """
         with self._lock:
             entries = self._tools.values()
             if enabled_toolsets is not None:
                 toolset_set = set(enabled_toolsets)
                 entries = [e for e in entries if e.toolset in toolset_set]
-            return [e.schema for e in entries]
+            filtered = list(entries)
+        # 锁外求值 check_fn（可能调用网络/子进程，不持锁）
+        return [e.schema for e in filtered if check_fn_available(e)]
 
     def discover_builtins(self, tools_dir: Optional[Path] = None) -> List[str]:
         """发现并导入所有自注册的内置工具模块。
@@ -188,6 +193,30 @@ class ToolRegistry:
 
 # 全局单例
 registry = ToolRegistry()
+
+
+def check_fn_available(entry: ToolEntry) -> bool:
+    """求值 entry.check_fn，决定工具是否可用。
+
+    - check_fn 为 None → 恒可用
+    - check_fn 返回 False 或抛异常 → 不可用（fail-safe：异常视为不可用）
+
+    参考 Hermes tools/registry.py 的 ``_check_fn_cached``。Hermes 对该检查
+    做了 TTL 缓存（30s）+ 瞬态失败抑制（60s 内上次成功则视为抖动）——
+    那适用于 Docker 探活等重 check_fn；DevAI 的 check_fn 都是读 env 等廉价
+    检查，每次构建直接求值即可，无需缓存。
+    """
+    fn = entry.check_fn
+    if fn is None:
+        return True
+    try:
+        return bool(fn())
+    except Exception:
+        logger.warning(
+            "check_fn for tool %r raised; treating as unavailable", entry.name,
+            exc_info=True,
+        )
+        return False
 
 
 def tool_error(message: str) -> dict:

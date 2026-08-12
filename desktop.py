@@ -147,6 +147,27 @@ def main() -> None:
     # ── pywebview 窗口 ──
     import webview
 
+    class _Api:
+        """pywebview → JS 桥（前端 window.pywebview.api.xxx 调用）。
+
+        目前只暴露一个方法：原生「选择文件夹」对话框（工作目录选择器）。
+        """
+
+        def choose_workdir(self):
+            """弹系统原生文件夹选择框，返回所选绝对路径（取消返回 None）。"""
+            try:
+                windows = getattr(webview, "windows", None) or []
+                w = windows[0] if windows else None
+                if w is None:
+                    return None
+                result = w.create_file_dialog(webview.FOLDER_DIALOG, allow_multiple=False)
+                if result and isinstance(result, (list, tuple)) and len(result) > 0:
+                    return result[0]
+                return None
+            except Exception as e:  # noqa: BLE001
+                log.warning("原生目录对话框失败: %s", e)
+                return None
+
     log.info("打开桌面窗口: %s", APP_TITLE)
     window = webview.create_window(
         APP_TITLE,
@@ -156,6 +177,7 @@ def main() -> None:
         min_size=(900, 600),
         confirm_close=True,
         background_color="#0f1115",
+        js_api=_Api(),
     )
 
     def on_closed():

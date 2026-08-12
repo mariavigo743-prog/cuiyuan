@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>Hadal Logo 嵌入演示</title>
+<style>
+  body { font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif; background: #f5f7fa; margin: 0; padding: 40px; }
+  .card { background: #fff; border-radius: 12px; box-shadow: 0 2px 12px rgba(0,0,0,.08); padding: 32px; margin-bottom: 32px; max-width: 900px; }
+  h2 { color: #102D55; margin-top: 0; }
+  .label { font-size: 13px; color: #888; margin-bottom: 12px; }
+  .code { background: #102D55; color: #fff; border-radius: 8px; padding: 16px; font-family: Consolas, monospace; font-size: 13px; overflow-x: auto; white-space: pre; margin-top: 12px; }
+  .row { display: flex; gap: 24px; flex-wrap: wrap; align-items: center; }
+  .box { border: 1px dashed #ccc; border-radius: 8px; padding: 16px; background: #fff; }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <h2>方式 1️⃣：&lt;img&gt; 引用 SVG 文件</h2>
+  <div class="label">logo 是一个 .svg 文件，浏览器自动加载 —— 和 PNG 用法一样</div>
+  <div class="row">
+    <div class="box"><img src="hadal_logo.svg" alt="Hadal Logo" style="height:60px;"></div>
+    <div class="box"><img src="hadal_logo.svg" alt="Hadal Logo" style="height:40px;"></div>
+  </div>
+  <div class="label">↑ 同一个文件，任意尺寸都清晰（矢量）</div>
+  <div class="code">&lt;img src="hadal_logo.svg" alt="Hadal Logo" style="height:60px;"&gt;</div>
+</div>
+
+<div class="card">
+  <h2>方式 2️⃣：SVG 内联（代码直接写进 HTML）</h2>
+  <div class="label">不需要图片文件，SVG 代码就是 logo 本身 —— 可换色、可缩放</div>
+  <div class="row">
+    <div class="box">
+      <!-- 内联 SVG：直接复制这段代码到任何 HTML -->
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 200" style="height:60px;" role="img" aria-label="Hadal">
+        <defs>
+          <linearGradient id="hadalGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#102D55"/>
+            <stop offset="55%" stop-color="#204E83"/>
+            <stop offset="100%" stop-color="#4BA5DA"/>
+          </linearGradient>
+          <linearGradient id="hadalWave" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#4BA5DA" stop-opacity="0.15"/>
+            <stop offset="50%" stop-color="#4BA5DA" stop-opacity="0.65"/>
+            <stop offset="100%" stop-color="#4BA5DA" stop-opacity="0.15"/>
+          </linearGradient>
+        </defs>
+        <text x="320" y="125" text-anchor="middle"
+              font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif"
+              font-size="110" font-weight="800" letter-spacing="6"
+              fill="url(#hadalGrad)">HADAL</text>
+        <path d="M 120 165 Q 140 155, 160 165 T 200 165 T 240 165 T 280 165 T 320 165 T 360 165 T 400 165 T 440 165 T 480 165 T 520 165"
+              stroke="url(#hadalWave)" stroke-width="5" fill="none" stroke-linecap="round"/>
+      </svg>
+    </div>
+  </div>
+  <div class="code">&lt;svg ...&gt; HADAL + 渐变 + 波浪 代码 &lt;/svg&gt;</div>
+</div>
+
+<div class="card">
+  <h2>💡 对比</h2>
+  <table style="width:100%; border-collapse:collapse; font-size:14px;">
+    <tr style="background:#102D55; color:#fff;"><th style="padding:8px; text-align:left;">对比项</th><th>&lt;img&gt; 引用文件</th><th>SVG 内联</th></tr>
+    <tr><td style="padding:8px; border-bottom:1px solid #eee;">代码整洁度</td><td>一行搞定 ✅</td><td>代码长（但可复用）</td></tr>
+    <tr><td style="padding:8px; border-bottom:1px solid #eee;">换颜色</td><td>要改文件</td><td>改代码即可 ✅</td></tr>
+    <tr><td style="padding:8px; border-bottom:1px solid #eee;">放大缩小</td><td>矢量清晰 ✅</td><td>矢量清晰 ✅</td></tr>
+    <tr><td style="padding:8px; border-bottom:1px solid #eee;">多页面复用</td><td>引用同一文件 ✅</td><td>每页都要复制代码</td></tr>
+    <tr><td style="padding:8px;">加载性能</td><td>多一个请求</td><td>无额外请求 ✅</td></tr>
+  </table>
+</div>
+
+</body>
+</html>

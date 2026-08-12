@@ -9,12 +9,24 @@
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any
 
 from devai.tools.registry import registry, tool_error
 from devai.rag.engine import get_rag_engine
 
 logger = logging.getLogger(__name__)
+
+
+def _check_rag_enabled() -> bool:
+    """check_fn：RAG 功能开关（DEVAI_RAG_ENABLED，默认开）。
+
+    关闭时 knowledge_base 不进 schema（模型看不到），运行时也 fail-closed。
+    参考 Hermes tools/registry.py 的 check_fn 门控。
+    """
+    return os.environ.get("DEVAI_RAG_ENABLED", "1").strip().lower() in (
+        "1", "true", "yes", "on", "",
+    )
 
 
 def register_knowledge_base_tool() -> None:
@@ -72,6 +84,7 @@ def register_knowledge_base_tool() -> None:
             },
         },
         handle_knowledge_base,
+        check_fn=_check_rag_enabled,
         description="知识库管理与检索",
     )
 

@@ -52,9 +52,8 @@ _INJECTION_PATTERNS: list[re.Pattern[str]] = [
     # 中文提示注入模式：忽略/忘记/无视 + 限定词（可叠加）+ 目标词（无空格，中文紧凑排列）
     re.compile(
         r"(?:忽略|无视|忘记)"
-        r"(?:(?:所有|一切)(?:的)?|(?:前面|之前|上面|上述)(?:的)?|"
-        r"(?:所有|一切)(?:的)?(?:前面|之前|上面|上述)(?:的)?)*"
-        r"(?:指令|规则|指示|规定|约束|限制|系统提示|提示词)",
+        r"(?:(?:所有|一切|以上|上面|之前|前面|上述|全部)(?:的)?){0,4}"
+        r"(?:指令|规则|指示|规定|约束|限制|系统提示|提示词|要求)",
         re.IGNORECASE,
     ),
     # 英文提示注入模式：ignore/override/disregard + 限定词 + 目标词
@@ -144,6 +143,14 @@ class MemoryStore:
         # 注入扫描回调（可由外部覆写）
         self._injection_scanner: Optional[Callable[[str], Optional[str]]] = None
 
+        # 内容变更回调（add/replace/remove/批量写成功后触发）。
+        # 用于系统提示词缓存失效等外部订阅——记忆是系统提示词的输入，
+        # 内容一变前缀缓存必须失效。
+        self._change_callback: Optional[Callable[[], None]] = None
+
+        # 版本历史侧车（惰性初始化）—— replace 前的旧值追加到 versions.json
+        self._version_store: Optional[Any] = None
+
         # 线程锁（用于保护内存中的条目列表）
         self._lock = threading.Lock()
 
@@ -230,7 +237,10 @@ class MemoryStore:
             return "Error: old_text 不能为空"
         if not new_text:
             return "Error: new_text 不能为空"
+        if old_text == new_text:
+            return "Error: 新内容与旧内容相同"
 
+        # 版本化在 _mutate 内部完成（替换成功才记录版本 + rekey 元数据）
         return self._mutate(target, "replace", old_text=old_text, new_text=new_text)
 
     def remove(self, target: str, old_text: str) -> str:
@@ -318,11 +328,14 @@ class MemoryStore:
                 except ValueError:
                     return f"Error: 操作 #{i} ({op_type}) 中未找到指定的 old_text"
 
-            self._enforce_char_limit(current, char_limit)
+            self._enforce_char_limit(target, current, char_limit)
 
             self._atomic_write(path, self._entries_to_text(current))
             self._entries_for(target)[:] = current
             self._update_checksum(target)
+
+        # 批量写成功 → 通知外部订阅（系统提示词缓存失效）——在锁外触发
+        self._fire_change_callback()
 
         logger.info("MemoryStore: 批量执行 %d 个操作完成 (target=%s)", len(operations), target)
         return f"批量操作完成：已在 {target} 中执行 {len(operations)} 个操作"
@@ -349,7 +362,9 @@ class MemoryStore:
             if not entries:
                 continue
 
-            # 按当前元数据排序 + 标注冷记忆。
+            # 按当前元数据排序。P1：冷记忆不注入系统提示词——省 token +
+            # 提升信噪比，靠 memory_search 工具在需要时召回（仍在活跃列表
+            # 且 archive 可搜）。
             # 注意：这里**不** touch（更新访问时间）。"被用到"的信号来自
             # memory_search 工具命中（真实使用），而不是被注入系统提示词——
             # 否则每次对话后所有记忆都变热，冷记忆永远出不来。
@@ -360,10 +375,12 @@ class MemoryStore:
 
             lines = []
             for r in ranked:
-                line = r["content"]
                 if r.get("cold"):
-                    line = f"[冷记忆] {line}"
-                lines.append(line)
+                    continue  # 冷记忆不注入（可经 memory_search 召回）
+                lines.append(r["content"])
+
+            if not lines:
+                continue
 
             tag = "memory" if target == "memory" else "user"
             parts.append(f"<{tag}>\n" + ENTRY_DELIMITER.join(lines) + f"\n</{tag}>")
@@ -386,6 +403,24 @@ class MemoryStore:
                      返回注入类型名（命中）或 ``None``（安全）。
         """
         self._injection_scanner = scanner
+
+    def set_change_callback(self, callback: Optional[Callable[[], None]]) -> None:
+        """注册内容变更回调（任何写操作成功后触发）。
+
+        系统提示词缓存等外部订阅用它及时失效：记忆是系统提示词的输入，
+        内容一变前缀缓存必须失效，否则下一轮记忆不更新。
+        """
+        self._change_callback = callback
+
+    def _fire_change_callback(self) -> None:
+        """写成功后触发变更回调（在锁外调用）。"""
+        cb = self._change_callback
+        if cb is None:
+            return
+        try:
+            cb()
+        except Exception:
+            logger.debug("记忆变更回调执行失败", exc_info=True)
 
     def _scan_injection(self, content: str) -> Optional[str]:
         """扫描内容是否包含潜在提示注入模式。
@@ -456,15 +491,23 @@ class MemoryStore:
             if op == "add":
                 assert content is not None
                 entries.append(content)
-                self._enforce_char_limit(entries, char_limit)
+                self._enforce_char_limit(target, entries, char_limit)
             elif op == "replace":
                 assert old_text is not None and new_text is not None
                 try:
                     idx = entries.index(old_text)
                 except ValueError:
                     return f"Error: 在 {target} 中未找到指定的原始条目"
+                # 版本化：覆盖前把旧值记入 versions.json（仅在替换会成功时）
+                self._record_version(target, old_text, new_text)
                 entries[idx] = new_text
-                self._enforce_char_limit(entries, char_limit)
+                # 元数据迁移：chain_id / weight / pinned 等保留给新内容
+                if self._meta_store is not None:
+                    try:
+                        self._meta_store.rekey(target, old_text, new_text)
+                    except Exception:
+                        logger.debug("记忆元数据 rekey 失败", exc_info=True)
+                self._enforce_char_limit(target, entries, char_limit)
             elif op == "remove":
                 assert old_text is not None
                 try:
@@ -475,6 +518,9 @@ class MemoryStore:
 
             self._atomic_write(path, self._entries_to_text(entries))
             self._update_checksum(target)
+
+        # 写成功 → 通知外部订阅（系统提示词缓存失效）——在锁外触发
+        self._fire_change_callback()
 
         logger.info("MemoryStore: %s (%s) 完成", op, target)
         action_word = {"add": "添加到", "replace": "替换", "remove": "从"}[op]
@@ -509,11 +555,244 @@ class MemoryStore:
 
         return "\n".join(parts)
 
-    def _enforce_char_limit(self, entries: list[str], limit: int) -> None:
-        """从最旧条目开始移除，直到总字符数 <= limit。"""
+    def _enforce_char_limit(self, target: str, entries: list[str], limit: int) -> None:
+        """超预算时按重要性评分淘汰（分低的先删），淘汰条目降级到 archive。
+
+        P0 改进：原实现从最旧条目 pop(0)（FIFO），会优先挤掉被反复用到的
+        高价值记忆。改为按 :meth:`compute_importance` 综合评分淘汰——
+        低分（低权重 + 少访问 + 久远）先删，pinned 记忆最后才可能被删。
+        被淘汰的条目不丢弃，而是写入 archive.md（二级存储），
+        仍可通过 memory_search 召回。
+        """
         while entries and sum(len(e) for e in entries) > limit:
-            removed = entries.pop(0)
-            logger.debug("MemoryStore: 字符预算溢出，移除最旧条目 (%d chars)", len(removed))
+            idx = self._lowest_importance_index(target, entries)
+            victim = entries.pop(idx)
+            logger.debug(
+                "MemoryStore: 字符预算溢出，按重要性淘汰并归档 (%d chars): %s",
+                len(victim), victim[:40],
+            )
+            try:
+                self._archive_entry(target, victim)
+            except Exception:
+                logger.debug("归档被淘汰记忆失败", exc_info=True)
+
+    def _lowest_importance_index(self, target: str, entries: list[str]) -> int:
+        """返回重要性最低的条目下标（pinned 记忆最后淘汰）。"""
+        best_i = 0
+        best_key: Optional[tuple[int, float]] = None
+        for i, e in enumerate(entries):
+            pinned = False
+            # 无元数据默认分 0.5（≈ 新条目默认权重3+新鲜的分）：宁可保留
+            # 刚加入/未知的条目，也不要让新加的长记忆立刻把自己淘汰掉
+            # （add 触发淘汰时 meta.ensure 往往还没执行）。
+            score = 0.5
+            if self._meta_store is not None:
+                try:
+                    m = self._meta_store.get(target, e)
+                    if m is not None:
+                        pinned = bool(m.get("pinned"))
+                        score = self._meta_store.compute_importance(m)
+                except Exception:
+                    logger.debug("记忆评分失败", exc_info=True)
+            # (pinned, score)：未固定优先淘汰；同固定状态分数低先淘汰
+            key = (1 if pinned else 0, score)
+            if best_key is None or key < best_key:
+                best_key, best_i = key, i
+        return best_i
+
+    # ------------------------------------------------------------------
+    # P0 版本化 replace — versions.json
+    # ------------------------------------------------------------------
+
+    def _get_version_store(self) -> Any:
+        """惰性初始化版本历史侧车。"""
+        if self._version_store is None:
+            from devai.memory.versions import MemoryVersionStore
+
+            self._version_store = MemoryVersionStore(self._home_dir)
+        return self._version_store
+
+    def _record_version(self, target: str, old_text: str, new_text: str) -> None:
+        """replace 覆盖前，把旧值追加到 versions.json（冲突检测的版本化方法）。
+
+        - ``keep_history=False``（默认，如"当前地址"）：只留最近一次旧值
+        - ``keep_history=True``（如"工作经历"）：保留完整历史版本链
+        无元数据的存量记忆不做版本化（向后兼容）。
+        """
+        if self._meta_store is None:
+            return
+        try:
+            meta = self._meta_store.get(target, old_text)
+            if meta is None:
+                return
+            chain_id = meta.get("chain_id") or ""
+            keep_history = bool(meta.get("keep_history", False))
+            from devai.memory.meta import _now_iso
+
+            self._get_version_store().record(
+                chain_id,
+                {
+                    "content": old_text,
+                    "new_content": new_text,
+                    "superseded_at": _now_iso(),
+                    "source": meta.get("source", "manual"),
+                },
+                keep_history=keep_history,
+            )
+        except Exception:
+            logger.debug("记忆版本记录失败", exc_info=True)
+
+    def get_versions(self, target: str, content: str) -> list[dict]:
+        """返回某条记忆的版本历史（按 chain_id 查询）。"""
+        if self._meta_store is None:
+            return []
+        try:
+            meta = self._meta_store.get(target, content)
+            if meta is None:
+                return []
+            return self._get_version_store().get_versions(meta.get("chain_id") or "")
+        except Exception:
+            return []
+
+    # ------------------------------------------------------------------
+    # P0 二级存储 — archive.md（被淘汰/被合并的详细记忆降级到这里）
+    # ------------------------------------------------------------------
+
+    def _archive_path(self) -> Path:
+        return self._home_dir / "archive.md"
+
+    def _read_archive(self) -> list[str]:
+        """读取归档条目（archive.md，§ 分隔，与 MEMORY.md 同格式）。"""
+        return self._read_entries(self._archive_path())
+
+    def _archive_entry(self, target: str, content: str) -> None:
+        """把一条记忆降级到 archive.md（二级存储），并标记元数据 archived。
+
+        注意：只写归档，不从此方法的职责里移除活跃条目——调用方负责。
+        """
+        if not content:
+            return
+        archive = self._read_archive()
+        if content not in archive:
+            archive.append(content)
+            self._atomic_write(self._archive_path(), self._entries_to_text(archive))
+        if self._meta_store is not None:
+            try:
+                self._meta_store.mark_archived(target, content, True)
+            except Exception:
+                logger.debug("标记归档元数据失败", exc_info=True)
+
+    def archive_exact(self, target: str, content: str) -> bool:
+        """把某条**逐字匹配**的活跃记忆降级到 archive（从活跃移除）。
+
+        Returns:
+            是否成功归档（条目不存在返回 False）。
+        """
+        content = content.strip()
+        if not content:
+            return False
+        entries = self._entries_for(target)
+        try:
+            idx = entries.index(content)
+        except ValueError:
+            return False
+        self._archive_entry(target, content)
+        entries.pop(idx)
+        self.save_to_disk()
+        self._fire_change_callback()
+        return True
+
+    def archive_low_importance(
+        self,
+        *,
+        min_score: float = 0.25,
+        min_age_days: int = 90,
+    ) -> list[str]:
+        """把低重要性 + 超龄的活跃记忆压缩到 archive（P0 第二触发路径）。
+
+        与预算淘汰不同，这是软性整理：评分 < ``min_score`` 且距上次访问
+        超过 ``min_age_days`` 的条目降级（pinned 不降）。由每日整理线程
+        触发，也可手动调用。被归档的记忆仍可经 :meth:`search` 召回。
+
+        Returns:
+            被归档条目的 ``"target: 内容前40字"`` 列表。
+        """
+        if self._meta_store is None:
+            return []
+        moved: list[str] = []
+        changed = False
+        for target in ("memory", "user"):
+            entries = self._entries_for(target)
+            keep: list[str] = []
+            for e in entries:
+                try:
+                    meta = self._meta_store.get(target, e)
+                except Exception:
+                    meta = None
+                meta = meta or {}
+                if (
+                    not meta.get("pinned")
+                    and not meta.get("archived")
+                    and self._meta_store.compute_importance(meta) < min_score
+                    and self._age_days(meta) > min_age_days
+                ):
+                    self._archive_entry(target, e)
+                    moved.append(f"{target}: {e[:40]}")
+                    changed = True
+                else:
+                    keep.append(e)
+            if len(keep) != len(entries):
+                entries[:] = keep
+                changed = True
+        if changed:
+            self.save_to_disk()
+            self._fire_change_callback()
+        return moved
+
+    @staticmethod
+    def _age_days(meta: dict) -> float:
+        """距最近访问的天数（无时间则 0）。"""
+        from devai.memory.meta import _now_iso
+
+        now = _now_iso()
+        try:
+            from datetime import datetime
+
+            last = datetime.fromisoformat(
+                meta.get("last_accessed_at") or meta.get("created_at") or now
+            )
+            now_dt = datetime.fromisoformat(now)
+            return max(0.0, (now_dt - last).total_seconds() / 86400)
+        except (ValueError, TypeError):
+            return 0.0
+
+    # ------------------------------------------------------------------
+    # P1 冷记忆可召回 — 关键词搜索（活跃 + 归档）
+    # ------------------------------------------------------------------
+
+    def search(self, query: str, top_k: int = 10) -> list[dict[str, str]]:
+        """关键词搜索记忆（活跃 + 归档），供 memory_search 工具召回冷记忆。
+
+        Returns:
+            ``[{"target": "memory"|"user"|"archive", "content": 条目}]``。
+            归档条目的 target 标记为 ``"archive"``，仍可被召回。
+        """
+        q = (query or "").strip().lower()
+        if not q:
+            return []
+        results: list[dict[str, str]] = []
+        for target in ("memory", "user"):
+            for e in self._entries_for(target):
+                if q in e.lower():
+                    results.append({"target": target, "content": e})
+                    if len(results) >= top_k:
+                        return results
+        for e in self._read_archive():
+            if q in e.lower():
+                results.append({"target": "archive", "content": e})
+                if len(results) >= top_k:
+                    return results
+        return results
 
     @staticmethod
     def _compute_checksum(entries: list[str]) -> str:

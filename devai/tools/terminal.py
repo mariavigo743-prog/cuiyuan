@@ -35,25 +35,66 @@ DANGEROUS_PATTERNS = [
     "chmod 777 /",
 ]
 
+# 极端危险模式：即使 auto 审批模式也强制拒绝（书 4.2 不可逆操作防护）。
+# 这类命令一旦执行，系统级破坏且无法回滚——不依赖审批模式，直接拦。
+_BLOCKLIST_PATTERNS = [
+    "format c:",
+    "rd /s /q c:\\",
+    "diskpart",
+    "del /f /q /s c:\\",
+    "shutdown /s /f",
+]
+
 
 def _truncate_output(data: str, max_bytes: int) -> str:
-    """截断输出到指定字节数，保留末尾摘要。"""
+    """截断输出到指定字节数，保留头尾摘要（书 4.2 长输出处理）。
+
+    截断时把**完整输出存到临时文件**，并提示模型用 read_file 续读——
+    避免模型误以为看全了（静默截断是危险反模式）。保留头部（错误上下文）
+    与尾部摘要，中间省略。
+    """
     encoded = data.encode("utf-8", errors="replace")
     if len(encoded) <= max_bytes:
         return data
 
-    # 保留前 max_bytes 字节
-    truncated = encoded[:max_bytes]
+    # 保留头部 max_bytes*0.7 + 尾部 max_bytes*0.3（头尾都保留，中间省略）
+    head_bytes = int(max_bytes * 0.7)
+    tail_bytes = max_bytes - head_bytes
+    head = encoded[:head_bytes]
+    tail = encoded[-tail_bytes:]
     try:
-        text = truncated.decode("utf-8", errors="replace")
+        head_text = head.decode("utf-8", errors="replace")
+        tail_text = tail.decode("utf-8", errors="replace")
     except Exception:
-        text = truncated.decode("latin-1", errors="replace")
+        head_text = head.decode("latin-1", errors="replace")
+        tail_text = tail.decode("latin-1", errors="replace")
 
     removed = len(encoded) - max_bytes
+    # 完整输出落盘供续读（幂等：同一命令覆盖同一文件）
+    full_path = _save_full_output(data)
     return (
-        f"{text}\n\n... [truncated {removed:,} bytes of output; "
-        f"total output was {len(encoded):,} bytes]"
+        f"{head_text}\n\n"
+        f"... [省略 {removed:,} bytes，完整输出已存 {full_path}；"
+        f"如需查看用 read_file 读取该文件]\n\n"
+        f"{tail_text}"
     )
+
+
+def _save_full_output(data: str) -> str:
+    """把完整命令输出存到 <devai_home>/tmp/ 供模型续读。"""
+    import time as _time
+
+    try:
+        from devai.utils import get_devai_home
+
+        tmp_dir = get_devai_home() / "tmp"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        name = f"cmd_output_{int(_time.time())}.txt"
+        path = tmp_dir / name
+        path.write_text(data, encoding="utf-8", errors="replace")
+        return str(path)
+    except Exception:
+        return "(无法保存完整输出)"
 
 
 def _detect_dangerous(command: str) -> Optional[str]:
@@ -64,6 +105,12 @@ def _detect_dangerous(command: str) -> Optional[str]:
         if pattern in stripped:
             return f"Command matches dangerous pattern: {pattern!r}"
     return None
+
+
+def _is_blocklisted(command: str) -> bool:
+    """极端危险命令：即使 auto 审批也强制拒绝（书 4.2 不可逆操作）。"""
+    stripped = command.strip().lower()
+    return any(p in stripped for p in _BLOCKLIST_PATTERNS)
 
 
 def _find_shell() -> str:
@@ -124,6 +171,22 @@ async def execute_bash(
     warning = _detect_dangerous(command)
     if warning:
         logger.warning("Dangerous command detected: %s — %s", warning, command)
+
+    # 极端危险命令：即使 auto 审批模式也强制拒绝（书 4.2 不可逆操作防护）
+    if _is_blocklisted(command):
+        logger.error("Blocked destructive command (no rollback): %s", command)
+        return {
+            "success": False,
+            "stdout": "",
+            "stderr": "",
+            "exit_code": -1,
+            "duration_ms": 0,
+            "error": (
+                "命令被安全策略强制拦截（不可逆破坏性操作，无法回滚，"
+                "即使在自动审批模式下也不执行）："
+                f"{_is_blocklisted(command)}"
+            ),
+        }
 
     # 确定工作目录
     cwd = Path(workdir).expanduser().resolve() if workdir else Path.cwd()
@@ -265,7 +328,20 @@ registry.register(
         "name": "bash",
         "description": (
             "执行 shell 命令。在 Windows 上使用 Git Bash (sh)，"
-            "在其他平台使用 /bin/sh。超时和输出大小有限制。"
+            "在其他平台使用 /bin/sh。超时和输出大小有限制。\n\n"
+            "何时用：需要运行程序、git 操作、pip/依赖、编译、"
+            "测试、或处理 shell 才能做的事。\n"
+            "何时不用：查看/修改文件内容用 read_file/edit_file/write_file"
+            "（不要为读文件开 bash）；查找文件用 glob/grep。\n\n"
+            "**Windows 路径注意（重要）**：\n"
+            "- 用 Windows 绝对路径（如 `C:/Users/me/proj`），不要用 `/tmp` "
+            "（Git Bash 的 /tmp 映射与 Windows Python 不一致，会找不到文件）\n"
+            "- 路径含中文/空格用双引号包裹：`cd \"C:/路径/项目\"`\n"
+            "- `pwd` 在 Git Bash 返回 `/c/...`，但 Windows Python 的 "
+            "`os.getcwd()` 返回 `C:\\...`——两者都可能出现，以实际为准\n"
+            "示例：command='pytest -q tests/test_x.py' 跑测试；"
+            "command='git log --oneline -5' 看提交；"
+            "command='ls -la C:/Users/me/proj' 列目录。"
         ),
         "parameters": {
             "type": "object",

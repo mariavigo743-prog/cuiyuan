@@ -413,6 +413,12 @@ class GatewayRunner:
                 )
                 return
 
+            # 2.5 微信消息：走网页对话引擎（_chat_sync），与网页完全一致
+            # （RAG/SOUL/审批/记忆/KV 缓存）。其他平台仍走 agent.run()。
+            if event.platform == "weixin":
+                await self._handle_weixin(event, source)
+                return
+
             # 3. 获取 Agent
             try:
                 agent = self._session_manager.get_or_create_agent(
@@ -472,6 +478,59 @@ class GatewayRunner:
                 await self._send_reply(
                     SessionSource.from_event(event), adapter=None,
                     content="处理您的消息时出错，请稍后重试。",
+                )
+            except Exception:
+                pass
+
+    async def _handle_weixin(self, event: MessageEvent, source: SessionSource) -> None:
+        """微信消息走网页对话引擎（_chat_sync），与网页完全一致。
+
+        每个微信用户一个独立会话（metadata 标记 source_platform=weixin），
+        复用 chat._chat_sync：RAG / SOUL / 审批(auto) / 记忆 / KV 缓存全都有。
+        回复经 DeliveryRouter 发回微信。
+        """
+        try:
+            from devai.api.deps import get_agent_pool, get_session_store
+            from devai.api.routes.chat import _chat_sync
+            from devai.gateway.wechat_bridge import (
+                get_or_create_wechat_conversation,
+                load_wechat_history,
+            )
+
+            store = get_session_store()
+            pool = get_agent_pool()
+            tenant_id = str(self.config.get_platform("weixin").settings.get("tenant_id") or "default") \
+                if self.config.get_platform("weixin") else "default"
+
+            conv_id = get_or_create_wechat_conversation(store, tenant_id, event.user_id)
+            history = load_wechat_history(store, conv_id)
+
+            logger.info("[%s] 微信 → 网页引擎 (conv=%s, len=%d)",
+                        source.user_id or source.chat_id, conv_id, len(event.text))
+            resp = await _chat_sync(
+                pool, store, tenant_id,
+                user_id=event.user_id,
+                conv_id=conv_id,
+                message=event.text,
+                history=history,
+            )
+            # ChatResponse 字段是 response（非 message）
+            reply = getattr(resp, "response", "") or ""
+            if not reply.strip():
+                # 空回复说明对话没产出文本——记录 warning 而非静默发"已处理"（防掩盖 bug）
+                logger.warning("[%s] 微信对话无文本输出（conv=%s）", source.user_id or source.chat_id, conv_id)
+                reply = "（这条没有生成文字回复）"
+            await self._send_reply(source, adapter=None, content=reply)
+            logger.info("[%s] 微信回复完成 (chars=%d)", source.user_id or source.chat_id, len(reply))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self._error_count += 1
+            logger.exception("微信对话处理异常")
+            try:
+                await self._send_reply(
+                    source, adapter=None,
+                    content=f"处理出错，请稍后重试：{str(exc)[:150]}",
                 )
             except Exception:
                 pass
